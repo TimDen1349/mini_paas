@@ -1,0 +1,12 @@
+[
+  {
+    "id": "1",
+    "type": "deploy",
+    "tenant_id": "minikube",
+    "payload": {
+      "image": "nginx:latest",
+      "replicas": 2,
+      "name": "my-nginx"
+    }
+  }
+]
