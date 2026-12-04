@@ -1,0 +1,29 @@
+<!-- register.component.html -->
+<div class="auth-container">
+  <h2>Регистрация</h2>
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <label>Имя пользователя: <input formControlName="username" /></label>
+    @if (form.controls.username.touched && form.controls.username.invalid) {
+      <span class="error">Только латиница, цифры, дефис и подчеркивание (мин. 3)</span>
+    }
+
+    <label>Email: <input type="email" formControlName="email" /></label>
+    @if (form.controls.email.touched && form.controls.email.invalid) {
+      <span class="error">Введите корректный email</span>
+    }
+
+    <label>Пароль: <input type="password" formControlName="password" /></label>
+    @if (form.controls.password.touched && form.controls.password.invalid) {
+      <span class="error">Минимум 8 символов</span>
+    }
+
+    <label>Подтвердите пароль: <input type="password" formControlName="confirm_password" /></label>
+    
+    @if (form.hasError('passwordsMismatch') && form.controls.confirm_password.touched) {
+      <span class="error">Пароли не совпадают</span>
+    }
+
+    <button type="submit" [disabled]="form.invalid">Зарегистрироваться</button>
+  </form>
+  <p>Уже есть аккаунт? <a routerLink="/login">Войти</a></p>
+</div>

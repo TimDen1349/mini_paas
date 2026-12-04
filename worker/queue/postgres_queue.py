@@ -64,14 +64,33 @@ class PostgresTaskQueue(TaskQueue):
         return None
 
     async def mark_done(self, task: Task) -> None:
-        await self._pool.execute(
-            "UPDATE tasks SET status = 'done' WHERE id = $1::uuid", task.id
-        )
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "UPDATE tasks SET status = 'done' WHERE id = $1::uuid", task.id
+                )
+                # Отправляем уведомление об изменении статуса
+                payload = json.dumps({
+                    "kind": "task",
+                    "tenant_id": task.tenant_id,
+                    "task_id": task.id,
+                    "status": "done"
+                })
+                await conn.execute("SELECT pg_notify('task_events', $1)", payload)
 
     async def mark_failed(self, task: Task, error: Exception) -> None:
-        await self._pool.execute(
-            "UPDATE tasks SET status = 'failed' WHERE id = $1::uuid", task.id
-        )
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "UPDATE tasks SET status = 'failed' WHERE id = $1::uuid", task.id
+                )
+                payload = json.dumps({
+                    "kind": "task",
+                    "tenant_id": task.tenant_id,
+                    "task_id": task.id,
+                    "status": "failed"
+                })
+                await conn.execute("SELECT pg_notify('task_events', $1)", payload)
         log.warning("Task %s marked failed: %s", task.id, error)
 
     async def enqueue(self, task: Task) -> str:

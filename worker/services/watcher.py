@@ -7,16 +7,15 @@ import os
 from typing import Any
 
 import httpx
-
+from .kubeconfig import get_client_for_user
 from ..utils import log
-from .k8s import get_client
 
 API_EVENTS_URL = os.getenv("API_EVENTS_URL")
 
 
 async def watch_deployments(tenant_id: str) -> None:
     """Следит за Deployment в namespace tenant_id и отправляет события."""
-    client = await get_client(tenant_id)
+    client = await get_client_for_user(tenant_id)
     log.info("Watcher started for tenant '%s'", tenant_id)
 
     async def send(event: dict[str, Any]) -> None:
@@ -39,6 +38,7 @@ async def watch_deployments(tenant_id: str) -> None:
             spec = obj.raw.get("spec", {})
             status = obj.raw.get("status", {})
             payload = {
+                "kind": "deployment",
                 "tenant_id": tenant_id,
                 "type": event_type,
                 "object": {

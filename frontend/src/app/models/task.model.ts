@@ -11,7 +11,6 @@ export interface Task {
 }
 
 export interface CreateTaskDto {
-  tenant_id: string;
   type: TaskType;
   payload: Record<string, unknown>;
 }

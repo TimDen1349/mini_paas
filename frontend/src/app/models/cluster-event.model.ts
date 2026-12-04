@@ -1,4 +1,5 @@
 // models/cluster-event.model.ts
+
 export interface DeploymentSnapshot {
   name: string;
   namespace: string;
@@ -8,8 +9,18 @@ export interface DeploymentSnapshot {
   images: string[];
 }
 
-export interface ClusterEvent {
+export interface DeploymentEvent {
+  kind: 'deployment';
   tenant_id: string;
   type: 'ADDED' | 'MODIFIED' | 'DELETED';
   object: DeploymentSnapshot;
 }
+
+export interface TaskEvent {
+  kind: 'task';
+  tenant_id: string;
+  task_id: string;
+  status: 'done' | 'failed';
+}
+
+export type ClusterEvent = DeploymentEvent | TaskEvent;

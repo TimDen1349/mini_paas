@@ -1,0 +1,13 @@
+<!-- login.component.html -->
+<div class="auth-container">
+  <h2>Вход в систему</h2>
+  @if (warning === 'auth_required') {
+    <p class="warning">Необходимо войти в систему для доступа к дашборду.</p>
+  }
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <label>Имя пользователя: <input formControlName="username" /></label>
+    <label>Пароль: <input type="password" formControlName="password" /></label>
+    <button type="submit" [disabled]="form.invalid">Войти</button>
+  </form>
+  <p>Нет аккаунта? <a routerLink="/register">Зарегистрироваться</a></p>
+</div>

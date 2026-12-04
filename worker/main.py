@@ -5,7 +5,6 @@ import asyncio
 from pathlib import Path
 
 import asyncpg
-
 from .handlers import dispatch
 from .queue.postgres_queue import PostgresTaskQueue
 from .services.watcher import watch_deployments
@@ -49,17 +48,22 @@ async def main() -> None:
     pool = await asyncpg.create_pool(DSN,min_size=2,max_size=10,timeout=10.0,command_timeout=30.0,max_inactive_connection_lifetime=60.0)
     queue = PostgresTaskQueue(pool)
 
-    watcher_task = asyncio.create_task(watch_deployments("minikube"))
+    rows = await pool.fetch("SELECT username FROM users")
+    tenant_ids = [r["username"] for r in rows]
 
-    log.info("Worker started (PostgreSQL queue). Waiting for tasks...")
+    # Если БД пустая при тестировании
+    if not tenant_ids: tenant_ids = ["minikube"]
+
+    watcher_tasks = []
+    for tenant_id in tenant_ids:
+        watcher_tasks.append(asyncio.create_task(watch_deployments(tenant_id)))
+
+    log.info("Worker started. Watching tenants: %s", tenant_ids)
     try:
         await fair_loop(queue)
     finally:
-        watcher_task.cancel()
-        try:
-            await watcher_task
-        except asyncio.CancelledError:
-            pass
+        for task in watcher_tasks:
+            task.cancel()
         await pool.close()
 
 

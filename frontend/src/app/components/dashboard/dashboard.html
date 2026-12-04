@@ -1,1 +1,46 @@
-<p>dashboard works!</p>
+<!-- components/dashboard/dashboard.component.html -->
+<section>
+  <header>
+    <h1>Кластер: {{ tenantId() }}</h1>
+    <a routerLink="/tasks/new">Управление задачами</a>
+  </header>
+
+  <h2>Задачи</h2>
+  @if (tasksResource.isLoading()) {
+    <p>Загрузка задач…</p>
+  } @else if (tasksResource.error()) {
+    <p class="error">Ошибка загрузки задач: {{ tasksResource.error() }}</p>
+  } @else {
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Тип</th><th>Статус</th></tr>
+      </thead>
+      <tbody>
+        @for (task of tasksResource.value(); track task.id) {
+          <tr>
+            <td>{{ task.id }}</td>
+            <td>{{ task.type }}</td>
+            <td [appHighlight]="task.status">{{ task.status | status }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="3">Задач пока нет</td></tr>
+        }
+      </tbody>
+    </table>
+  }
+
+  <h2>Deployment'ы (live)</h2>
+  <ul>
+    @for (d of deployments(); track d.name) {
+      <li>
+        <strong>{{ d.name }}</strong>
+        — реплики: {{ d.availableReplicas }}/{{ d.replicas }}
+        — образы: {{ d.images.join(', ') }}
+      </li>
+    } @empty {
+      <li>Ожидание событий от кластера…</li>
+    }
+  </ul>
+
+  <button (click)="logout()">Выйти</button>
+</section>

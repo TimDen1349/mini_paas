@@ -1,1 +1,65 @@
-<p>task-form works!</p>
+<form [formGroup]="form" (ngSubmit)="submit()">
+  <label>
+    Тип:
+    <select formControlName="type">
+      <option value="deploy">deploy</option>
+      <option value="scale">scale</option>
+      <option value="update">update</option>
+      <option value="delete">delete</option>
+    </select>
+  </label>
+
+  <label>
+    Имя Deployment'а:
+    @if (form.controls.type.value === 'deploy') {
+      <input formControlName="name" placeholder="my-app" />
+    } @else {
+      <select formControlName="name">
+        <option value="" disabled>Выберите существующий</option>
+        @for (d of deployments(); track d.name) {
+          <option [value]="d.name">{{ d.name }}</option>
+        }
+      </select>
+    }
+      @if (deployments().length === 0 && form.controls.type.value !== 'deploy') {
+        <p class="error">Нет доступных Deployment'ов для управления. Сначала создайте хотя бы один через <code>deploy</code>.</p>
+      }
+  </label>
+  @if (form.controls.name.touched && form.controls.name.hasError('required')) {
+    <span class="error">Имя обязательно</span>
+  }
+  @if (form.controls.name.touched && form.controls.name.hasError('pattern')) {
+    <span class="error">Имя должно быть DNS-label (a-z, 0-9, дефис)</span>
+  }
+  @if (form.controls.name.touched && form.controls.name.hasError('nameTaken')) {
+    <span class="error">Deployment с таким именем уже существует</span>
+  }
+
+  @if (form.controls.type.value === 'deploy' || form.controls.type.value === 'update') {
+    <label>
+      Образ:
+      <input formControlName="image" />
+    </label>
+    @if (form.controls.image.touched && form.controls.image.hasError('required')) {
+      <span class="error">Образ обязателен</span>
+    }
+  }
+
+  @if (form.controls.type.value === 'deploy' || form.controls.type.value === 'scale') {
+    <label>
+      Реплики:
+      <input type="number" formControlName="replicas" />
+    </label>
+    @if (form.controls.replicas.touched && form.controls.replicas.hasError('required')) {
+      <span class="error">Реплики обязательны</span>
+    }
+    @if (form.controls.replicas.touched && form.controls.replicas.hasError('min')) {
+      <span class="error">Минимум 1 реплика</span>
+    }
+    @if (form.controls.replicas.touched && form.controls.replicas.hasError('max')) {
+      <span class="error">Максимум 100 реплик</span>
+    }
+  }
+
+  <button type="submit" [disabled]="form.invalid || (deployments().length === 0 && form.controls.type.value !== 'deploy')"> Отправить задачу </button>
+</form>

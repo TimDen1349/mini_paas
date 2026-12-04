@@ -1,52 +1,57 @@
 // components/dashboard/dashboard.component.ts
-import { Component, OnInit, OnDestroy, inject, signal } from '@angular/core';
-import { DatePipe, NgFor, NgIf } from '@angular/common';
+import { Component, OnInit, inject, DestroyRef, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Subscription } from 'rxjs';
-import { TaskService } from '../../services/task.service';
+import { HttpClient, httpResource } from '@angular/common/http';
 import { WebSocketService } from '../../services/websocket.service';
 import { Task } from '../../models/task.model';
-import { ClusterEvent, DeploymentSnapshot } from '../../models/cluster-event.model';
+import { ClusterEvent, DeploymentSnapshot, DeploymentEvent, TaskEvent } from '../../models/cluster-event.model';
 import { StatusPipe } from '../../pipes/status.pipe';
 import { HighlightDirective } from '../../directives/highlight.directive';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { AuthService } from '../../services/auth.service';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [NgFor, NgIf, RouterLink, DatePipe, StatusPipe, HighlightDirective],
-  templateUrl: './dashboard.component.html',
+  imports: [RouterLink, StatusPipe, HighlightDirective],
+  templateUrl: './dashboard.html',
 })
-export class DashboardComponent implements OnInit, OnDestroy {
-  private taskService = inject(TaskService);
+export class DashboardComponent implements OnInit {
   private wsService = inject(WebSocketService);
-
-  readonly tenantId = 'minikube';
-  readonly tasks = signal<Task[]>([]);
+  private http = inject(HttpClient);
+  private destroyRef = inject(DestroyRef);
+  private authService = inject(AuthService);
+  readonly tasksResource = httpResource<Task[]>(() => `http://localhost:8000/tasks`);
+  readonly tenantId = this.authService.currentUser;
   readonly deployments = signal<DeploymentSnapshot[]>([]);
-  private wsSub?: Subscription;
 
   ngOnInit(): void {
-    this.taskService.getByTenant(this.tenantId).subscribe({
-      next: (tasks) => this.tasks.set(tasks),
-      error: (err) => console.error('Failed to load tasks', err),
-    });
+    this.http
+      .get<DeploymentSnapshot[]>(`http://localhost:8000/clusters/deployments`)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => this.deployments.set(data),
+        error: (err) => console.error('Failed to load initial deployments', err),
+      });
 
-    this.wsSub = this.wsService.connect(this.tenantId).subscribe({
-      next: (event: ClusterEvent) => {
-        this.deployments.update((current) => {
-          const others = current.filter(
-            (d) => d.name !== event.object.name,
-          );
-          return event.type === 'DELETED'
-            ? others
-            : [...others, event.object];
-        });
-      },
-      error: (err) => console.error('WebSocket error', err),
-    });
+    this.wsService
+      .connect()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((event: ClusterEvent) => {
+        if (event.kind === 'deployment') {
+          const deployEvent = event as DeploymentEvent;
+          this.deployments.update((current) => {
+            const others = current.filter((d) => d.name !== deployEvent.object.name);
+            return deployEvent.type === 'DELETED' ? others : [...others, deployEvent.object];
+          });
+        } else if (event.kind === 'task') {
+          // Задача обновилась — принудительно перезапрашиваем список задач
+          this.tasksResource.reload();
+        }
+      });
   }
 
-  ngOnDestroy(): void {
-    this.wsSub?.unsubscribe();
+  logout() {
+    this.authService.logout();
   }
 }

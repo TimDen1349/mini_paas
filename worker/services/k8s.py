@@ -1,22 +1,13 @@
 # worker/services/k8s.py
 from __future__ import annotations
+from .kubeconfig import get_client_for_user
 
-import kr8s
 from kr8s.asyncio.objects import Deployment, Namespace
-
 from ..utils import InvalidTaskError, K8sOperationError
 
 
-async def get_client(tenant_id: str):
-    try:
-        return await kr8s.asyncio.api(context=tenant_id)
-    except Exception as exc:
-        raise K8sOperationError(
-            f"Failed to create kr8s client for context '{tenant_id}': {exc}"
-        ) from exc
-
-
-async def ensure_namespace(client, name: str) -> Namespace:
+async def ensure_namespace(tenant_id: str, name: str):
+    client = await get_client_for_user(tenant_id)
     ns = Namespace(
         {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": name}},
         api=client,
@@ -29,7 +20,6 @@ async def ensure_namespace(client, name: str) -> Namespace:
         raise K8sOperationError(
             f"Failed to ensure namespace '{name}': {exc}"
         ) from exc
-
 
 async def get_deployment(client, name: str, namespace: str) -> Deployment:
     """Возвращает Deployment или бросает InvalidTaskError, если его нет."""
@@ -48,7 +38,8 @@ async def get_deployment(client, name: str, namespace: str) -> Deployment:
         ) from exc
 
 
-async def scale_deployment(client, name: str, namespace: str, replicas: int) -> None:
+async def scale_deployment(tenant_id: str, name: str, namespace: str, replicas: int) -> None:
+    client = await get_client_for_user(tenant_id)
     deploy = await get_deployment(client, name, namespace)
     try:
         await deploy.scale(replicas)
@@ -58,9 +49,8 @@ async def scale_deployment(client, name: str, namespace: str, replicas: int) -> 
         ) from exc
 
 
-async def update_deployment_image(
-    client, name: str, namespace: str, image: str
-) -> None:
+async def update_deployment_image(tenant_id: str, name: str, namespace: str, image: str) -> None:
+    client = await get_client_for_user(tenant_id)
     deploy = await get_deployment(client, name, namespace)
     patch = {
         "spec": {
@@ -79,7 +69,8 @@ async def update_deployment_image(
         ) from exc
 
 
-async def delete_deployment(client, name: str, namespace: str) -> None:
+async def delete_deployment(tenant_id: str, name: str, namespace: str) -> None:
+    client = await get_client_for_user(tenant_id)
     try:
         deploy = Deployment(name, namespace=namespace, api=client)
         if await deploy.exists():

@@ -1,16 +1,23 @@
 // services/websocket.service.ts
-import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { count, delay, Observable, retry, timer } from 'rxjs';
 import { ClusterEvent } from '../models/cluster-event.model';
+import { AuthService } from './auth.service'; // Предполагается, что сервис будет создан на 3 этапе
 
 @Injectable({ providedIn: 'root' })
 export class WebSocketService {
   private socket: WebSocket | null = null;
+  private authService = inject(AuthService);
 
-  connect(tenantId: string): Observable<ClusterEvent> {
+  connect(): Observable<ClusterEvent> {
     return new Observable<ClusterEvent>((subscriber) => {
-      this.socket = new WebSocket(`ws://localhost:8000/ws/${tenantId}`);
-
+      const token = this.authService.getToken(); // Метод получения токена
+      if (!token) {
+        subscriber.error('No token available');
+        return;
+      }
+      this.socket = new WebSocket(`ws://localhost:8000/ws?token=${token}`);
+      
       this.socket.onmessage = (event) => {
         try {
           subscriber.next(JSON.parse(event.data) as ClusterEvent);
@@ -26,6 +33,11 @@ export class WebSocketService {
         this.socket?.close();
         this.socket = null;
       };
-    });
+    }).pipe(
+      retry({
+        count: 10,
+        delay: (_error, retryCount) => timer(1000 * 2 ** (retryCount - 1)),
+      }),
+    );
   }
 }
