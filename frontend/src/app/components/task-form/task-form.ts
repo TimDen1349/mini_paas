@@ -14,6 +14,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
   standalone: true,
   imports: [ReactiveFormsModule],
   templateUrl: './task-form.html',
+  styleUrl: './task-form.css',
 })
 export class TaskFormComponent implements OnInit {
   private fb = inject(FormBuilder);

@@ -1,0 +1,24 @@
+:host {
+  display: flex;
+  justify-content: center;
+  padding: 40px 20px 64px;
+}
+
+form {
+  width: 100%;
+  max-width: 540px;
+  padding: 32px 32px 28px;
+  background-color: var(--white);
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+/* немного больше воздуха перед кнопкой */
+form label:last-of-type { margin-bottom: 24px; }
+
+form button[type="submit"] { width: 100%; }
+
+@media (max-width: 480px) {
+  form { padding: 24px 20px; }
+}

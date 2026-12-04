@@ -15,6 +15,7 @@ import { AuthService } from '../../services/auth.service';
   standalone: true,
   imports: [RouterLink, StatusPipe, HighlightDirective],
   templateUrl: './dashboard.html',
+  styleUrl: './dashboard.css',
 })
 export class DashboardComponent implements OnInit {
   private wsService = inject(WebSocketService);

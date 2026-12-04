@@ -8,7 +8,8 @@ import { Router, RouterLink } from '@angular/router';
   selector: 'app-register',
   standalone: true,
   imports: [ReactiveFormsModule, RouterLink],
-  templateUrl: './register.html'
+  templateUrl: './register.html',
+  styleUrl: './register.css',
 })
 export class RegisterComponent {
   private fb = inject(FormBuilder);

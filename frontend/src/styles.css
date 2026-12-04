@@ -1,1 +1,253 @@
-/* You can add global styles to this file, and also import other style files */
+/* ============================================================
+   Mini-PaaS — глобальные стили
+   Палитра: белый / серый / синий
+   ============================================================ */
+
+:root {
+  /* Нейтральная шкала */
+  --white:    #ffffff;
+  --bg:       #f4f6fa;
+  --gray-50:  #f8fafc;
+  --gray-100: #eef1f6;
+  --gray-200: #e2e6ee;
+  --gray-300: #cfd5e0;
+  --gray-400: #9aa4b5;
+  --gray-500: #6b7688;
+  --gray-700: #38414f;
+  --gray-900: #1b2230;
+
+  /* Синяя шкала (акцент) */
+  --blue-50:  #eef4ff;
+  --blue-100: #dbe7fe;
+  --blue-500: #2563eb;
+  --blue-600: #1d4ed8;
+  --blue-700: #1e40af;
+
+  /* Только для ошибок и предупреждений (иначе текст нечитаем) */
+  --danger:  #d92d20;
+  --warning: #b45309;
+
+  /* Геометрия */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, .06);
+  --shadow-md: 0 6px 20px rgba(16, 24, 40, .08);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+               "Helvetica Neue", Arial, sans-serif;
+}
+
+/* ---------- Сброс ---------- */
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html { height: 100%; }
+
+body {
+  min-height: 100%;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--gray-900);
+  background-color: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+app-root { display: block; }
+
+/* ---------- Типографика ---------- */
+h1, h2, h3 {
+  margin: 0 0 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -.01em;
+  color: var(--gray-900);
+}
+h1 { font-size: 24px; }
+h2 { font-size: 18px; }
+h3 { font-size: 16px; }
+
+p { margin: 0 0 16px; }
+
+a {
+  color: var(--blue-600);
+  text-decoration: none;
+  transition: color .15s ease;
+}
+a:hover { color: var(--blue-700); text-decoration: underline; }
+a:focus-visible {
+  outline: 2px solid var(--blue-500);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+code {
+  padding: 2px 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .85em;
+  color: var(--gray-700);
+  background-color: var(--gray-100);
+  border-radius: 4px;
+}
+
+/* ---------- Поля формы ---------- */
+label {
+  display: block;
+  margin-bottom: 18px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--gray-700);
+}
+
+input,
+select,
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--gray-900);
+  background-color: var(--white);
+  border: 1px solid var(--gray-300);
+  border-radius: var(--radius-sm);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+input::placeholder { color: var(--gray-400); }
+
+input:hover:not(:disabled),
+select:hover:not(:disabled),
+textarea:hover:not(:disabled) { border-color: var(--gray-400); }
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--blue-500);
+  box-shadow: 0 0 0 3px var(--blue-100);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  color: var(--gray-500);
+  background-color: var(--gray-100);
+  cursor: not-allowed;
+}
+
+/* Невалидное поле после касания */
+input.ng-invalid.ng-touched,
+select.ng-invalid.ng-touched,
+textarea.ng-invalid.ng-touched { border-color: var(--danger); }
+
+input.ng-invalid.ng-touched:focus,
+select.ng-invalid.ng-touched:focus,
+textarea.ng-invalid.ng-touched:focus {
+  box-shadow: 0 0 0 3px rgba(217, 45, 32, .12);
+}
+
+/* ---------- Кнопки ---------- */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 22px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--white);
+  background-color: var(--blue-500);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color .15s ease, box-shadow .15s ease, transform .06s ease;
+}
+
+button:hover:not(:disabled) { background-color: var(--blue-600); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--blue-100); }
+
+button:disabled {
+  color: var(--gray-500);
+  background-color: var(--gray-200);
+  cursor: not-allowed;
+}
+
+/* ---------- Сообщения ---------- */
+.error {
+  display: block;
+  margin: 0 0 16px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+/* ошибка под полем, внутри <label> */
+label .error { margin: 8px 0 0; }
+
+/* ошибка сразу после <label> (форма регистрации) */
+form > .error { margin: -10px 0 18px; }
+
+.warning {
+  margin: 0 0 20px;
+  padding: 12px 16px;
+  font-size: 14px;
+  color: var(--blue-700);
+  background-color: var(--blue-50);
+  border-left: 3px solid var(--blue-500);
+  border-radius: var(--radius-sm);
+}
+
+/* ---------- Таблицы ---------- */
+table {
+  width: 100%;
+  margin: 0;
+  font-size: 14px;
+  background-color: var(--white);
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-md);
+  border-collapse: separate;
+  border-spacing: 0;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+thead th {
+  padding: 12px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--gray-500);
+  background-color: var(--gray-50);
+  border-bottom: 1px solid var(--gray-200);
+}
+
+tbody td {
+  padding: 12px 16px;
+  text-align: left;
+  color: var(--gray-700);
+  border-bottom: 1px solid var(--gray-200);
+}
+
+tbody tr { transition: background-color .12s ease; }
+tbody tr:hover { background-color: var(--blue-50); }
+tbody tr:last-child td { border-bottom: none; }
+
+/* ---------- Адаптивность ---------- */
+@media (max-width: 560px) {
+  thead th,
+  tbody td { padding: 10px 12px; font-size: 13px; }
+}

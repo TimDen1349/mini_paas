@@ -1,0 +1,39 @@
+:host {
+  display: block;
+  padding: 48px 20px 64px;
+}
+
+.auth-container {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 32px;
+  background-color: var(--white);
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.auth-container h2 {
+  margin-bottom: 24px;
+  font-size: 22px;
+  text-align: center;
+}
+
+.auth-container form button[type="submit"] {
+  width: 100%;
+  margin-top: 4px;
+}
+
+/* строка «Нет аккаунта? / Уже есть аккаунт?» */
+.auth-container > p:last-child {
+  margin: 20px 0 0;
+  font-size: 14px;
+  text-align: center;
+  color: var(--gray-500);
+}
+
+@media (max-width: 480px) {
+  :host { padding: 24px 16px 40px; }
+  .auth-container { padding: 24px 20px; }
+}
