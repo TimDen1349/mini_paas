@@ -27,21 +27,19 @@ export class TaskFormComponent implements OnInit {
     type: ['deploy' as TaskType, [Validators.required]],
     name: [
       '',
-      [Validators.required, Validators.pattern(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/)],
+      [Validators.required, Validators.maxLength(63), Validators.pattern(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/)],
       [this.nameTakenValidator.bind(this)],
     ],
-    image: ['nginx:latest', [Validators.required]],
+    image: ['nginx:latest', [Validators.required, Validators.maxLength(255)]],
     replicas: [1, [Validators.required, Validators.min(1), Validators.max(100)]],
   });
 
   ngOnInit(): void {
-    // Загружаем существующие деплойменты для выпадающего списка
     this.taskService.getDeployments().subscribe({
       next: (data) => this.deployments.set(data),
       error: (err) => console.error('Failed to load deployments', err),
     });
 
-    // Динамическое изменение валидаторов при смене типа задачи
     this.form.controls.type.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((type) => {
@@ -51,23 +49,19 @@ export class TaskFormComponent implements OnInit {
 
       nameControl.reset('');
       nameControl.clearAsyncValidators();
-      nameControl.setValidators([Validators.required, Validators.pattern(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/)]);
+      nameControl.setValidators([Validators.required, Validators.maxLength(63), Validators.pattern(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/)]);
 
       if (type === 'deploy') {
-        // Для deploy: имя вводится вручную, проверяется на уникальность
         nameControl.setAsyncValidators([this.nameTakenValidator.bind(this)]);
-        imageControl.setValidators([Validators.required]);
+        imageControl.setValidators([Validators.required, Validators.maxLength(255)]);
         replicasControl.setValidators([Validators.required, Validators.min(1), Validators.max(100)]);
       } else if (type === 'scale') {
-        // Для scale: имя из списка, нужны только реплики
         imageControl.clearValidators();
         replicasControl.setValidators([Validators.required, Validators.min(1), Validators.max(100)]);
       } else if (type === 'update') {
-        // Для update: имя из списка, нужен только образ
-        imageControl.setValidators([Validators.required]);
+        imageControl.setValidators([Validators.required, Validators.maxLength(255)]);
         replicasControl.clearValidators();
       } else if (type === 'delete') {
-        // Для delete: имя из списка, больше ничего не нужно
         imageControl.clearValidators();
         replicasControl.clearValidators();
       }
@@ -98,7 +92,6 @@ private nameTakenValidator(control: AbstractControl): Observable<ValidationError
     const raw = this.form.getRawValue();
     const payload: Record<string, unknown> = { name: raw.name };
 
-    // Собираем payload в зависимости от типа
     if (raw.type === 'deploy') {
       payload['image'] = raw.image;
       payload['replicas'] = raw.replicas;

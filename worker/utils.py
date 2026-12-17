@@ -9,6 +9,13 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+# httpx/httpcore пишут КАЖДЫЙ HTTP-запрос на INFO — в т.ч. все discovery-запросы kr8s
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+# На случай, если где-то используется requests/urllib3
+logging.getLogger("urllib3").setLevel(logging.WARNING)
+
 log = logging.getLogger("worker")
 
 class WorkerError(Exception):

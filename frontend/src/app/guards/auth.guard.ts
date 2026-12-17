@@ -10,6 +10,5 @@ export const authGuard: CanActivateFn = () => {
     return true;
   }
 
-  // Если не авторизован, редирект на login с флагом предупреждения
   return router.createUrlTree(['/login'], { queryParams: { warning: 'auth_required' } });
 };

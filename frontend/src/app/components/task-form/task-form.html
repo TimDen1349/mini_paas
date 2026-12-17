@@ -28,6 +28,9 @@
   @if (form.controls.name.touched && form.controls.name.hasError('required')) {
     <span class="error">Имя обязательно</span>
   }
+  @if (form.controls.name.touched && form.controls.name.hasError('maxlength')) {
+    <span class="error">Максимум 63 символа</span>
+  }
   @if (form.controls.name.touched && form.controls.name.hasError('pattern')) {
     <span class="error">Имя должно быть DNS-label (a-z, 0-9, дефис)</span>
   }
@@ -42,6 +45,9 @@
     </label>
     @if (form.controls.image.touched && form.controls.image.hasError('required')) {
       <span class="error">Образ обязателен</span>
+    }
+    @if (form.controls.image.touched && form.controls.image.hasError('maxlength')) {
+      <span class="error">Слишком длинное имя образа</span>
     }
   }
 

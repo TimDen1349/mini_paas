@@ -6,10 +6,22 @@
     @if (form.controls.username.touched && form.controls.username.invalid) {
       <span class="error">Только латиница, цифры, дефис и подчеркивание (мин. 3)</span>
     }
+    @if (form.controls.username.touched && form.controls.username.hasError('maxlength')) {
+      <span class="error">Максимум 30 символов</span>
+    }
 
     <label>Email: <input type="email" formControlName="email" /></label>
-    @if (form.controls.email.touched && form.controls.email.invalid) {
+    @if (form.controls.email.touched && form.controls.email.hasError('required')) {
+      <span class="error">Email обязателен</span>
+    }
+    @if (form.controls.email.touched && form.controls.email.hasError('email')) {
       <span class="error">Введите корректный email</span>
+    }
+    @if (form.controls.email.pending) {
+      <span class="hint">Проверяем email…</span>
+    }
+    @if (form.controls.email.touched && form.controls.email.hasError('emailTaken')) {
+      <span class="error">Этот email уже зарегистрирован. <a routerLink="/login">Войти?</a></span>
     }
 
     <label>Пароль: <input type="password" formControlName="password" /></label>

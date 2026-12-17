@@ -22,7 +22,9 @@ minikube dashboard
 uvicorn api.main:app --reload --port 8000
 
 ## Запустить worker
-Связать worker и api:
+Добавить переменные окружения, если их нет в файле .env:
+$env:DATABASE_URL = "postgresql://postgres:post1349@localhost:5432/mini_paas_db?sslmode=disable"
+$env:SECRET_KEY="12345"
 $env:API_EVENTS_URL = "http://localhost:8000/internal/events"
 
 Из папки mini-paas:

@@ -1,8 +1,21 @@
-<!-- components/dashboard/dashboard.component.html -->
+<!-- components/dashboard/dashboard.html -->
 <section>
   <header>
-    <h1>Кластер: {{ tenantId() }}</h1>
+    <h1>
+      Кластер: {{ tenantId() }}
+      @if (isAdmin()) { <span class="admin-badge">ADMIN</span> }
+    </h1>
     <a routerLink="/tasks/new">Управление задачами</a>
+
+    <div>
+    <select [value]="tasksForDeletion()" (change)="tasksForDeletion.set($any($event.target).value)">
+      <option value="">Выберите задачу для удаления из истории</option>
+      @for (task of tasksResource.value(); track task.id) {
+        <option [value]="task.id">{{ task.id }} ({{ task.type }})</option>
+      }
+    </select>
+    <button (click)="deleteTask()" [disabled]="!tasksForDeletion()">Удалить задачу</button>
+    </div>
   </header>
 
   <h2>Задачи</h2>
@@ -41,6 +54,31 @@
       <li>Ожидание событий от кластера…</li>
     }
   </ul>
-
   <button (click)="logout()">Выйти</button>
+  <button (click)="changeUsername()">Сменить имя</button>
+
+  @if (isAdmin()) {
+    <div class="admin-panel">
+      <select
+        [value]="userToDelete()"
+        (change)="userToDelete.set($any($event.target).value)">
+        <option value="">Выберите пользователя для удаления</option>
+        @for (user of usersForAdmin(); track user.tenant_id) {
+          @if (user.role !== 'admin') {
+            <option [value]="user.tenant_id">
+              {{ user.username }} ({{ user.email }})
+            </option>
+          }
+        }
+      </select>
+      <button
+        (click)="deleteUser()"
+        [disabled]="!userToDelete()"
+        class="danger">
+        Удалить пользователя
+      </button>
+    </div>
+  } @else {
+    <button (click)="deleteAccount()" class="danger">Удалить аккаунт</button>
+  }
 </section>

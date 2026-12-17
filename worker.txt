@@ -1,0 +1,756 @@
+# ROOT: C:\repos-docker\mini-paas\worker
+
+==== __init__.py ====
+
+
+==== handlers.py ====
+# worker/handlers.py
+from __future__ import annotations
+
+import re
+
+from kr8s.asyncio.objects import Deployment
+
+from .queue.base import Task
+from .services.kubeconfig import get_client_for_user
+from .services.k8s import (
+    delete_deployment,
+    ensure_namespace,
+    scale_deployment,
+    update_deployment_image,
+)
+from .utils import InvalidTaskError, log, with_error_handling
+
+_DNS_LABEL = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+_MAX_REPLICAS = 100
+
+
+def _validate_name(value: str, field: str) -> str:
+    if not isinstance(value, str) or not _DNS_LABEL.match(value):
+        raise InvalidTaskError(f"payload.{field} '{value}' is not a valid DNS label")
+    return value
+
+
+def _validate_image(image: str) -> str:
+    if not isinstance(image, str) or not image.strip():
+        raise InvalidTaskError("payload.image must be a non-empty string")
+    return image.strip()
+
+
+def _validate_replicas(replicas: int) -> int:
+    if not isinstance(replicas, int) or not (1 <= replicas <= _MAX_REPLICAS):
+        raise InvalidTaskError(
+            f"payload.replicas must be an integer between 1 and {_MAX_REPLICAS}"
+        )
+    return replicas
+
+
+def _validate_tenant(tenant_id: str) -> str:
+    if not isinstance(tenant_id, str) or not _DNS_LABEL.match(tenant_id):
+        raise InvalidTaskError(
+            f"tenant_id '{tenant_id}' is not a valid DNS label / username"
+        )
+    return tenant_id
+
+
+@with_error_handling
+async def handle_deploy(task: Task) -> None:
+    tenant_id = _validate_tenant(task.tenant_id)
+    image = _validate_image(task.payload.get("image", ""))
+    replicas = _validate_replicas(task.payload.get("replicas", 1))
+    deploy_name = _validate_name(task.payload.get("name", "app"), "name")
+
+    # Клиент нужен напрямую: мы конструируем объект Deployment вручную.
+    client = await get_client_for_user(tenant_id)
+    ns = await ensure_namespace(tenant_id, tenant_id)
+
+    deployment = Deployment(
+        {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "metadata": {"name": deploy_name, "namespace": ns.name},
+            "spec": {
+                "replicas": replicas,
+                "selector": {"matchLabels": {"app": deploy_name}},
+                "template": {
+                    "metadata": {"labels": {"app": deploy_name}},
+                    "spec": {
+                        "containers": [{"name": deploy_name, "image": image}]
+                    },
+                },
+            },
+        },
+        api=client,
+    )
+    await deployment.create()
+
+    log.info(
+        "Deployed '%s' in '%s' (tenant='%s') image='%s' replicas=%d",
+        deploy_name, ns.name, tenant_id, image, replicas,
+    )
+
+
+@with_error_handling
+async def handle_scale(task: Task) -> None:
+    tenant_id = _validate_tenant(task.tenant_id)
+    deploy_name = _validate_name(task.payload.get("name", "app"), "name")
+    replicas = _validate_replicas(task.payload.get("replicas", 1))
+
+    # Клиент создаётся внутри scale_deployment; здесь он не нужен.
+    await scale_deployment(tenant_id, deploy_name, tenant_id, replicas)
+
+    log.info(
+        "Scaled '%s' in tenant '%s' to %d replicas",
+        deploy_name, tenant_id, replicas,
+    )
+
+
+@with_error_handling
+async def handle_update(task: Task) -> None:
+    tenant_id = _validate_tenant(task.tenant_id)
+    deploy_name = _validate_name(task.payload.get("name", "app"), "name")
+    image = _validate_image(task.payload.get("image", ""))
+
+    await update_deployment_image(tenant_id, deploy_name, tenant_id, image)
+
+    log.info(
+        "Updated image of '%s' in tenant '%s' to '%s'",
+        deploy_name, tenant_id, image,
+    )
+
+
+@with_error_handling
+async def handle_delete(task: Task) -> None:
+    tenant_id = _validate_tenant(task.tenant_id)
+    deploy_name = _validate_name(task.payload.get("name", "app"), "name")
+
+    await delete_deployment(tenant_id, deploy_name, tenant_id)
+
+    log.info("Deleted deployment '%s' from tenant '%s'", deploy_name, tenant_id)
+
+
+HANDLERS = {
+    "deploy": handle_deploy,
+    "scale": handle_scale,
+    "update": handle_update,
+    "delete": handle_delete,
+}
+
+
+async def dispatch(task: Task) -> None:
+    handler = HANDLERS.get(task.type)
+    if handler is None:
+        raise InvalidTaskError(f"Unknown task type: '{task.type}'")
+    await handler(task)
+
+==== main.py ====
+# worker/main.py
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import asyncpg
+from .handlers import dispatch
+from .queue.postgres_queue import PostgresTaskQueue
+from .services.watcher import watch_deployments
+from .utils import log
+
+DSN = "postgresql://postgres:post1349@localhost:5432/mini_paas_db?sslmode=disable"
+
+
+async def fair_loop(queue: PostgresTaskQueue) -> None:
+    """Бесконечный цикл, который по кругу опрашивает tenant_id."""
+    tenants_cycle: list[str] = []
+    index = 0
+
+    while True:
+        # Периодически обновляем список активных tenant_id
+        if not tenants_cycle or index >= len(tenants_cycle):
+            tenants_cycle = await queue.get_tenant_ids()
+            index = 0
+            if not tenants_cycle:
+                await asyncio.sleep(1.0)
+                continue
+
+        tenant_id = tenants_cycle[index]
+        index += 1
+
+        task = await queue.get_next_task_for_tenant(tenant_id)
+        if task is None:
+            continue
+
+        log.info("Picked task %s (%s) for tenant %s", task.id, task.type, task.tenant_id)
+        try:
+            await dispatch(task)
+            await queue.mark_done(task)
+            log.info("Task %s completed", task.id)
+        except Exception as exc:
+            await queue.mark_failed(task, exc)
+            log.error("Task %s failed: %s", task.id, exc)
+
+
+async def main() -> None:
+    pool = await asyncpg.create_pool(DSN,min_size=2,max_size=10,timeout=10.0,command_timeout=30.0,max_inactive_connection_lifetime=60.0)
+    queue = PostgresTaskQueue(pool)
+
+    rows = await pool.fetch("SELECT username FROM users")
+    tenant_ids = [r["username"] for r in rows]
+
+    # Если БД пустая при тестировании
+    if not tenant_ids: tenant_ids = ["minikube"]
+
+    watcher_tasks = []
+    for tenant_id in tenant_ids:
+        watcher_tasks.append(asyncio.create_task(watch_deployments(tenant_id)))
+
+    log.info("Worker started. Watching tenants: %s", tenant_ids)
+    try:
+        await fair_loop(queue)
+    finally:
+        for task in watcher_tasks:
+            task.cancel()
+        await pool.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+==== queue/__init__.py ====
+
+
+==== queue/base.py ====
+# worker/queue/base.py
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Any, Literal
+
+TaskType = Literal["deploy", "scale", "update", "delete"]
+TaskStatus = Literal["pending", "processing", "done", "failed"]
+
+
+@dataclass
+class Task:
+    id: str
+    type: TaskType
+    tenant_id: str
+    payload: dict[str, Any]
+    status: TaskStatus = "pending"
+
+
+class TaskQueue(ABC):
+    """Контракт очереди. Реализации могут быть файловыми, PostgreSQL и т.д."""
+
+    @abstractmethod
+    async def get_next_task(self) -> Task | None:
+        """Возвращает следующую задачу в статусе pending или None."""
+
+    @abstractmethod
+    async def mark_done(self, task: Task) -> None:
+        """Помечает задачу выполненной."""
+
+    @abstractmethod
+    async def mark_failed(self, task: Task, error: Exception) -> None:
+        """Помечает задачу проваленной."""
+
+==== queue/file_queue.py ====
+# worker/queue/file_queue.py
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+from .base import Task, TaskQueue
+
+
+class FileTaskQueue(TaskQueue):
+    """
+    Простая JSON-очередь для отладки.
+    ВНИМАНИЕ: не предназначена для нескольких одновременных Worker'ов.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._lock = asyncio.Lock()
+
+    async def _read(self) -> list[dict]:
+        async with self._lock:
+            if not self._path.exists():
+                return []
+            text = await asyncio.to_thread(self._path.read_text, encoding="utf-8")
+            return json.loads(text) if text.strip() else []
+
+    async def _write(self, tasks: list[dict]) -> None:
+        async with self._lock:
+            text = json.dumps(tasks, ensure_ascii=False, indent=2)
+            await asyncio.to_thread(self._path.write_text, text, encoding="utf-8")
+
+    async def get_next_task(self) -> Task | None:
+        tasks = await self._read()
+        for item in tasks:
+            if item.get("status", "pending") == "pending":
+                item["status"] = "processing"
+                await self._write(tasks)
+                return Task(**item)
+        return None
+
+    async def mark_done(self, task: Task) -> None:
+        await self._set_status(task.id, "done")
+
+    async def mark_failed(self, task: Task, error: Exception) -> None:
+        await self._set_status(task.id, "failed")
+
+    async def _set_status(self, task_id: str, status: str) -> None:
+        tasks = await self._read()
+        for item in tasks:
+            if item["id"] == task_id:
+                item["status"] = status
+                break
+        await self._write(tasks)
+
+==== queue/postgres_queue.py ====
+# worker/queue/postgres_queue.py
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import asyncpg
+
+from ..utils import log
+from .base import Task, TaskQueue
+
+_CLAIM_SQL = """
+WITH next_task AS (
+    SELECT id
+    FROM tasks
+    WHERE tenant_id = $1 AND status = 'pending'
+    ORDER BY created_at
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE tasks
+SET status = 'processing'
+FROM next_task
+WHERE tasks.id = next_task.id
+RETURNING tasks.*;
+"""
+
+
+class PostgresTaskQueue(TaskQueue):
+    def __init__(self, pool: asyncpg.Pool) -> None:
+        self._pool = pool
+
+    async def get_tenant_ids(self) -> list[str]:
+        """Возвращает список tenant_id, у которых есть pending-задачи."""
+        rows = await self._pool.fetch(
+            "SELECT DISTINCT tenant_id FROM tasks WHERE status = 'pending'"
+        )
+        return [r["tenant_id"] for r in rows]
+
+    async def get_next_task_for_tenant(self, tenant_id: str) -> Task | None:
+        """
+        Атомарно забирает одну pending-задачу для указанного tenant_id.
+        Благодаря FOR UPDATE SKIP LOCKED параллельные Worker'ы не мешают друг другу.
+        """
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(_CLAIM_SQL, tenant_id)
+        if row is None:
+            return None
+        return Task(
+            id=str(row["id"]),
+            type=row["type"],  # type: ignore[arg-type]
+            tenant_id=row["tenant_id"],
+            payload=json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"],
+            status="processing",
+        )
+
+    async def get_next_task(self) -> Task | None:
+        """
+        Абстрактный метод из TaskQueue. В этой реализации не используется напрямую:
+        Worker вызывает get_next_task_for_tenant в справедливом цикле.
+        Возвращает None, чтобы Worker не полагался на него.
+        """
+        return None
+
+    async def mark_done(self, task: Task) -> None:
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "UPDATE tasks SET status = 'done' WHERE id = $1::uuid", task.id
+                )
+                # Отправляем уведомление об изменении статуса
+                payload = json.dumps({
+                    "kind": "task",
+                    "tenant_id": task.tenant_id,
+                    "task_id": task.id,
+                    "status": "done"
+                })
+                await conn.execute("SELECT pg_notify('task_events', $1)", payload)
+
+    async def mark_failed(self, task: Task, error: Exception) -> None:
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "UPDATE tasks SET status = 'failed' WHERE id = $1::uuid", task.id
+                )
+                payload = json.dumps({
+                    "kind": "task",
+                    "tenant_id": task.tenant_id,
+                    "task_id": task.id,
+                    "status": "failed"
+                })
+                await conn.execute("SELECT pg_notify('task_events', $1)", payload)
+        log.warning("Task %s marked failed: %s", task.id, error)
+
+    async def enqueue(self, task: Task) -> str:
+        """Добавляет новую задачу. Возвращает её UUID."""
+        row = await self._pool.fetchrow(
+            """
+            INSERT INTO tasks (tenant_id, type, payload)
+            VALUES ($1, $2, $3::jsonb)
+            RETURNING id
+            """,
+            task.tenant_id,
+            task.type,
+            json.dumps(task.payload),
+        )
+        return str(row["id"])
+
+==== services/__init__.py ====
+
+
+==== services/docker.py ====
+# worker/services/docker.py
+from __future__ import annotations
+
+import asyncio
+from typing import Any, cast
+
+import docker
+from docker.models.containers import Container
+
+from ..utils import DockerOperationError, log
+
+_client = docker.from_env()
+
+
+async def run_container(
+    image: str,
+    name: str,
+    detach: bool = True,
+    **kwargs: Any,
+) -> str:
+    """Запускает контейнер и возвращает его ID (строку)."""
+    try:
+        container = await asyncio.to_thread(
+            _client.containers.run,
+            image,
+            name=name,
+            detach=detach,  # type: ignore[arg-type]
+            **kwargs,
+        )
+        # Приводим id к str на случай, если тайп-чекер считает его bytes.
+        # Фактически Docker SDK возвращает str, но аннотации могут быть неточными.
+        result = cast(Container, container)
+        return cast(str, result.id)
+    except Exception as exc:
+        raise DockerOperationError(
+            f"Failed to run container from image '{image}': {exc}"
+        ) from exc
+
+
+async def stop_container(container_id: str) -> None:
+    try:
+        container = await asyncio.to_thread(_client.containers.get, container_id)
+        await asyncio.to_thread(container.stop)
+    except Exception as exc:
+        raise DockerOperationError(
+            f"Failed to stop container '{container_id}': {exc}"
+        ) from exc
+
+
+async def remove_container(container_id: str, force: bool = False) -> None:
+    try:
+        container = await asyncio.to_thread(_client.containers.get, container_id)
+        await asyncio.to_thread(container.remove, force=force)
+    except Exception as exc:
+        raise DockerOperationError(
+            f"Failed to remove container '{container_id}': {exc}"
+        ) from exc
+
+
+async def get_container_logs(container_id: str, tail: int = 100) -> str:
+    try:
+        container = await asyncio.to_thread(_client.containers.get, container_id)
+        logs = await asyncio.to_thread(container.logs, tail=tail)
+        return logs.decode("utf-8", errors="replace")
+    except Exception as exc:
+        raise DockerOperationError(
+            f"Failed to get logs for container '{container_id}': {exc}"
+        ) from exc
+
+==== services/k8s.py ====
+# worker/services/k8s.py
+from __future__ import annotations
+from .kubeconfig import get_client_for_user
+
+from kr8s.asyncio.objects import Deployment, Namespace
+from ..utils import InvalidTaskError, K8sOperationError
+
+
+async def ensure_namespace(tenant_id: str, name: str):
+    client = await get_client_for_user(tenant_id)
+    ns = Namespace(
+        {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": name}},
+        api=client,
+    )
+    try:
+        if not await ns.exists():
+            await ns.create()
+        return ns
+    except Exception as exc:
+        raise K8sOperationError(
+            f"Failed to ensure namespace '{name}': {exc}"
+        ) from exc
+
+async def get_deployment(client, name: str, namespace: str) -> Deployment:
+    """Возвращает Deployment или бросает InvalidTaskError, если его нет."""
+    try:
+        deploy = Deployment(name, namespace=namespace, api=client)
+        if not await deploy.exists():
+            raise InvalidTaskError(
+                f"Deployment '{name}' not found in namespace '{namespace}'"
+            )
+        return deploy
+    except InvalidTaskError:
+        raise
+    except Exception as exc:
+        raise K8sOperationError(
+            f"Failed to get deployment '{name}': {exc}"
+        ) from exc
+
+
+async def scale_deployment(tenant_id: str, name: str, namespace: str, replicas: int) -> None:
+    client = await get_client_for_user(tenant_id)
+    deploy = await get_deployment(client, name, namespace)
+    try:
+        await deploy.scale(replicas)
+    except Exception as exc:
+        raise K8sOperationError(
+            f"Failed to scale deployment '{name}' to {replicas}: {exc}"
+        ) from exc
+
+
+async def update_deployment_image(tenant_id: str, name: str, namespace: str, image: str) -> None:
+    client = await get_client_for_user(tenant_id)
+    deploy = await get_deployment(client, name, namespace)
+    patch = {
+        "spec": {
+            "template": {
+                "spec": {
+                    "containers": [{"name": name, "image": image}]
+                }
+            }
+        }
+    }
+    try:
+        await deploy.patch(patch, type="strategic")
+    except Exception as exc:
+        raise K8sOperationError(
+            f"Failed to update image of deployment '{name}' to '{image}': {exc}"
+        ) from exc
+
+
+async def delete_deployment(tenant_id: str, name: str, namespace: str) -> None:
+    client = await get_client_for_user(tenant_id)
+    try:
+        deploy = Deployment(name, namespace=namespace, api=client)
+        if await deploy.exists():
+            await deploy.delete()
+    except Exception as exc:
+        raise K8sOperationError(
+            f"Failed to delete deployment '{name}': {exc}"
+        ) from exc
+
+==== services/kubeconfig.py ====
+# worker/services/kubeconfig.py
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import asyncio
+import subprocess
+import kr8s.asyncio
+from kr8s.asyncio import Api
+
+# Путь к папке с kubeconfig'ами относительно корня проекта
+KUBECONFIG_DIR = Path(__file__).resolve().parent.parent.parent / "kubeconfigs"
+
+
+async def get_client_for_user(username: str) -> Api:
+    """
+    Возвращает асинхронный клиент kr8s, использующий kubeconfig
+    конкретного пользователя. Кэш kr8s обходится, чтобы клиенты
+    разных пользователей не перемешивались.
+    """
+    kubeconfig_path = KUBECONFIG_DIR / f"{username}.yaml"
+
+    if not kubeconfig_path.exists():
+        raise FileNotFoundError(
+            f"Kubeconfig for user '{username}' not found at {kubeconfig_path}"
+        )
+
+    # bypass_factory=True отключает кэширование клиентов.
+    # Это критически важно: иначе kr8s может вернуть клиент,
+    # созданный ранее для другого kubeconfig.
+    client = await kr8s.asyncio.Api(
+        kubeconfig=str(kubeconfig_path),
+        bypass_factory=True,
+    )
+    return client
+
+async def create_kind_cluster(username: str) -> None:
+    cluster_name = f"{username}-cluster"
+    kubeconfig_path = KUBECONFIG_DIR / f"{username}.yaml"
+
+    KUBECONFIG_DIR.mkdir(parents=True, exist_ok=True)
+
+    def _run() -> None:
+        result = subprocess.run(
+            [
+                "kind", "create", "cluster",
+                "--name", cluster_name,
+                "--kubeconfig", str(kubeconfig_path),
+                "--wait", "120s",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"Failed to create kind cluster '{cluster_name}': {result.stderr}"
+            )
+
+    # Выполняем синхронный subprocess в отдельном потоке,
+    # чтобы не блокировать event loop FastAPI
+    await asyncio.to_thread(_run)
+
+==== services/watcher.py ====
+# worker/services/watcher.py
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from typing import Any
+
+import httpx
+from .kubeconfig import get_client_for_user
+from ..utils import log
+
+API_EVENTS_URL = os.getenv("API_EVENTS_URL")
+
+
+async def watch_deployments(tenant_id: str) -> None:
+    """Следит за Deployment в namespace tenant_id и отправляет события."""
+    client = await get_client_for_user(tenant_id)
+    log.info("Watcher started for tenant '%s'", tenant_id)
+
+    async def send(event: dict[str, Any]) -> None:
+        if API_EVENTS_URL:
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as http:
+                    await http.post(API_EVENTS_URL, json=event)
+            except Exception as exc:
+                log.warning("Failed to send event to API: %s", exc)
+        else:
+            log.info("Event [%s]: %s", tenant_id, json.dumps(event, default=str))
+
+    try:
+        # watch() возвращает AsyncGenerator[tuple[str, APIObject]]
+        # Распаковываем кортеж прямо в цикле.
+        async for event_type, obj in client.watch(
+            "deployments", namespace=tenant_id
+        ):
+            meta = obj.raw.get("metadata", {})
+            spec = obj.raw.get("spec", {})
+            status = obj.raw.get("status", {})
+            payload = {
+                "kind": "deployment",
+                "tenant_id": tenant_id,
+                "type": event_type,
+                "object": {
+                    "name": meta.get("name"),
+                    "namespace": meta.get("namespace"),
+                    "replicas": spec.get("replicas"),
+                    "availableReplicas": status.get("availableReplicas", 0),
+                    "readyReplicas": status.get("readyReplicas", 0),
+                    "images": [c.get("image") for c in spec.get("template", {}).get("spec", {}).get("containers", [])],
+                },
+            }
+            await send(payload)
+    except asyncio.CancelledError:
+        log.info("Watcher for tenant '%s' cancelled", tenant_id)
+        raise
+    except Exception as exc:
+        log.error("Watcher for tenant '%s' crashed: %s", tenant_id, exc)
+
+==== utils.py ====
+# worker/utils.py
+from __future__ import annotations
+
+import functools
+import logging
+from typing import Awaitable, Callable, TypeVar
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+log = logging.getLogger("worker")
+
+class WorkerError(Exception):
+    """Базовая ошибка Worker'а."""
+
+class InvalidTaskError(WorkerError):
+    """Задача содержит недопустимые параметры."""
+
+
+class K8sOperationError(WorkerError):
+    """Ошибка при выполнении операции в Kubernetes."""
+
+class DockerOperationError(WorkerError):
+    """Ошибка при работе с Docker."""
+
+F = TypeVar("F", bound=Callable[..., Awaitable[None]])
+
+
+def with_error_handling(func: F) -> F:
+    """Оборачивает handler: логирует ошибки и пробрасывает их дальше."""
+
+    @functools.wraps(func)
+    async def wrapper(task, *args, **kwargs):  # type: ignore[no-untyped-def]
+        try:
+            await func(task, *args, **kwargs)
+        except InvalidTaskError as exc:
+            log.error("Invalid task %s: %s", getattr(task, "id", "?"), exc)
+            raise
+        except WorkerError as exc:
+            log.error(
+                "Task %s failed: %s",
+                getattr(task, "id", "?"),
+                exc,
+                exc_info=exc.__cause__,
+            )
+            raise
+        except Exception as exc:
+            log.exception("Unexpected error in task %s", getattr(task, "id", "?"))
+            raise WorkerError(f"Unexpected error: {exc}") from exc
+
+    return wrapper  # type: ignore[return-value]

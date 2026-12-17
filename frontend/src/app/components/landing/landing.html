@@ -1,0 +1,13 @@
+<div class="landing-container">
+  <h1>Добро пожаловать в Mini-PaaS</h1>
+  <p>Ваша персональная платформа для развертывания контейнеров в Kubernetes.</p>
+  
+  <div class="actions">
+    @if (authService.isLoggedIn()) {
+      <a routerLink="/dashboard" class="btn-primary">Перейти в дашборд</a>
+    } @else {
+      <a routerLink="/login" class="btn-primary">Войти</a>
+      <a routerLink="/register" class="btn-secondary">Зарегистрироваться</a>
+    }
+  </div>
+</div>

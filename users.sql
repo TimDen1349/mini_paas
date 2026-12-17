@@ -1,7 +1,8 @@
 CREATE TABLE IF NOT EXISTS users (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    username TEXT UNIQUE NOT NULL CHECK (username ~ '^[a-zA-Z0-9_-]+$'),
-    email TEXT UNIQUE NOT NULL,
-    hashed_password TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username          TEXT UNIQUE NOT NULL CHECK (username ~ '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'),
+    original_username TEXT UNIQUE NOT NULL CHECK (original_username ~ '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'),
+    email             TEXT UNIQUE NOT NULL,
+    hashed_password   TEXT NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );

@@ -1,6 +1,6 @@
 // services/websocket.service.ts
 import { Injectable, inject } from '@angular/core';
-import { count, delay, Observable, retry, timer } from 'rxjs';
+import { Observable, retry, timer } from 'rxjs';
 import { ClusterEvent } from '../models/cluster-event.model';
 import { AuthService } from './auth.service'; // Предполагается, что сервис будет создан на 3 этапе
 

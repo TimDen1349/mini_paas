@@ -1,0 +1,936 @@
+# ROOT: C:\repos-docker\mini-paas\frontend\src
+
+==== app/app.component.html ====
+<router-outlet></router-outlet>
+
+==== app/app.component.ts ====
+import { Component, signal } from '@angular/core';
+import { RouterOutlet } from '@angular/router';
+
+@Component({
+  imports: [RouterOutlet],
+  selector: 'app-root',
+  templateUrl: './app.component.html',
+})
+export class AppComponent {
+  protected readonly title = signal('frontend');
+}
+
+==== app/app.config.ts ====
+import { ApplicationConfig } from '@angular/core';
+import { provideRouter } from '@angular/router';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { routes } from './app.routes';
+import { authInterceptor } from './interceptors/auth.interceptor';
+
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideRouter(routes),
+    provideHttpClient(withInterceptors([authInterceptor]))
+  ]
+};
+
+==== app/app.routes.ts ====
+import { Routes } from '@angular/router';
+import { authGuard } from './guards/auth.guard';
+
+export const routes: Routes = [
+  { 
+    path: '', 
+    loadComponent: () => import('./components/landing/landing').then(m => m.LandingComponent) 
+  },
+  { 
+    path: 'login', 
+    loadComponent: () => import('./components/login/login').then(m => m.LoginComponent) 
+  },
+  { 
+    path: 'register', 
+    loadComponent: () => import('./components/register/register').then(m => m.RegisterComponent) 
+  },
+  { 
+    path: 'dashboard', 
+    canActivate: [authGuard], 
+    loadComponent: () => import('./components/dashboard/dashboard').then(m => m.DashboardComponent) 
+  },
+  { 
+    path: 'tasks/new', 
+    canActivate: [authGuard], 
+    loadComponent: () => import('./components/task-form/task-form').then(m => m.TaskFormComponent) 
+  },
+  { path: '**', redirectTo: '' }
+];
+
+==== app/components/dashboard/dashboard.html ====
+<!-- components/dashboard/dashboard.html -->
+<section>
+  <header>
+    <h1>Кластер: {{ tenantId() }}</h1>
+    <a routerLink="/tasks/new">Управление задачами</a>
+
+    <div>
+    <select [value]="tasksForDeletion()" (change)="tasksForDeletion.set($any($event.target).value)">
+      <option value="">Выберите задачу для удаления из истории</option>
+      @for (task of tasksResource.value(); track task.id) {
+        <option [value]="task.id">{{ task.id }} ({{ task.type }})</option>
+      }
+    </select>
+    <button (click)="deleteTask()" [disabled]="!tasksForDeletion()">Удалить задачу</button>
+    </div>
+  </header>
+
+  <h2>Задачи</h2>
+  @if (tasksResource.isLoading()) {
+    <p>Загрузка задач…</p>
+  } @else if (tasksResource.error()) {
+    <p class="error">Ошибка загрузки задач: {{ tasksResource.error() }}</p>
+  } @else {
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Тип</th><th>Статус</th></tr>
+      </thead>
+      <tbody>
+        @for (task of tasksResource.value(); track task.id) {
+          <tr>
+            <td>{{ task.id }}</td>
+            <td>{{ task.type }}</td>
+            <td [appHighlight]="task.status">{{ task.status | status }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="3">Задач пока нет</td></tr>
+        }
+      </tbody>
+    </table>
+  }
+
+  <h2>Deployment'ы (live)</h2>
+  <ul>
+    @for (d of deployments(); track d.name) {
+      <li>
+        <strong>{{ d.name }}</strong>
+        — реплики: {{ d.availableReplicas }}/{{ d.replicas }}
+        — образы: {{ d.images.join(', ') }}
+      </li>
+    } @empty {
+      <li>Ожидание событий от кластера…</li>
+    }
+  </ul>
+  <button (click)="logout()">Выйти</button>
+  <button (click)="changeUsername()">Сменить имя</button>
+  <button (click)="deleteAccount()" class="danger">Удалить аккаунт</button>
+</section>
+
+==== app/components/dashboard/dashboard.ts ====
+// frontend/src/app/components/dashboard/dashboard.component.ts
+import { Component, OnInit, inject, DestroyRef, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { WebSocketService } from '../../services/websocket.service';
+import { TaskService } from '../../services/task.service';
+import { AuthService } from '../../services/auth.service';
+import { ClusterEvent, DeploymentSnapshot, DeploymentEvent } from '../../models/cluster-event.model';
+import { StatusPipe } from '../../pipes/status.pipe';
+import { HighlightDirective } from '../../directives/highlight.directive';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+
+@Component({
+  selector: 'app-dashboard',
+  standalone: true,
+  imports: [RouterLink, StatusPipe, HighlightDirective],
+  templateUrl: './dashboard.html',
+  styleUrl: './dashboard.css'
+})
+export class DashboardComponent implements OnInit {
+  private wsService = inject(WebSocketService);
+  private taskService = inject(TaskService);
+  private authService = inject(AuthService);
+  private destroyRef = inject(DestroyRef);
+  
+  readonly tasksResource = this.taskService.tasksResource;
+  readonly deployments = signal<DeploymentSnapshot[]>([]);
+  readonly tenantId = this.authService.currentUser;
+
+  tasksForDeletion = signal<string>('');
+
+  ngOnInit(): void {
+    this.taskService.getDeployments()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => this.deployments.set(data),
+        error: (err) => console.error('Failed to load initial deployments', err),
+      });
+
+    this.wsService.connect()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((event: ClusterEvent) => {
+        if (event.kind === 'deployment') {
+          const deployEvent = event as DeploymentEvent;
+          this.deployments.update((current) => {
+            const others = current.filter((d) => d.name !== deployEvent.object.name);
+            return deployEvent.type === 'DELETED' ? others : [...others, deployEvent.object];
+          });
+        } else if (event.kind === 'task') {
+          this.tasksResource.reload();
+        }
+      });
+  }
+
+  logout(): void {
+    this.authService.logout();
+  }
+
+  deleteTask() {
+    const taskId = this.tasksForDeletion();
+    if (!taskId) return;
+    if (confirm('Удалить запись о задаче? (Действие в кластере останется)')) {
+      this.taskService.deleteTask(taskId).subscribe(() => {
+        this.tasksResource.reload();
+        this.tasksForDeletion.set('');
+      });
+    }
+  }
+
+  deleteAccount() {
+    if (confirm('ВНИМАНИЕ! Это удалит ваш кластер и все данные. Продолжить?')) {
+      this.authService.deleteAccount().subscribe(() => {
+        this.authService.logout();
+      });
+    }
+  }
+
+  changeUsername() {
+    const newName = prompt('Введите новое имя пользователя:');
+    if (newName) {
+      this.authService.updateProfile(newName).subscribe({
+        next: () => {
+          alert('Имя изменено! Войдите заново.');
+          this.authService.logout();
+        },
+        error: (err) => alert('Ошибка: ' + err.error.detail)
+      });
+    }
+  }
+}
+
+==== app/components/landing/landing.html ====
+<div class="landing-container">
+  <h1>Добро пожаловать в Mini-PaaS</h1>
+  <p>Ваша персональная платформа для развертывания контейнеров в Kubernetes.</p>
+  
+  <div class="actions">
+    @if (authService.isLoggedIn()) {
+      <a routerLink="/dashboard" class="btn-primary">Перейти в дашборд</a>
+    } @else {
+      <a routerLink="/login" class="btn-primary">Войти</a>
+      <a routerLink="/register" class="btn-secondary">Зарегистрироваться</a>
+    }
+  </div>
+</div>
+
+==== app/components/landing/landing.ts ====
+import { Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AuthService } from '../../services/auth.service';
+
+@Component({
+  selector: 'app-landing',
+  standalone: true,
+  imports: [RouterLink],
+  templateUrl: './landing.html',
+  styleUrls: ['./landing.css']
+})
+export class LandingComponent {
+  authService = inject(AuthService);
+}
+
+==== app/components/login/login.html ====
+<!-- login.component.html -->
+<div class="auth-container">
+  <h2>Вход в систему</h2>
+  @if (warning === 'auth_required') {
+    <p class="warning">Необходимо войти в систему для доступа к дашборду.</p>
+  }
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <label>Имя пользователя: <input formControlName="username" /></label>
+    <label>Пароль: <input type="password" formControlName="password" /></label>
+    <button type="submit" [disabled]="form.invalid">Войти</button>
+  </form>
+  <p>Нет аккаунта? <a routerLink="/register">Зарегистрироваться</a></p>
+</div>
+
+==== app/components/login/login.ts ====
+// login.component.ts
+import { Component, inject } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AuthService } from '../../services/auth.service';
+import { Router, RouterLink, ActivatedRoute } from '@angular/router';
+
+@Component({
+  selector: 'app-login',
+  standalone: true,
+  imports: [ReactiveFormsModule, RouterLink],
+  templateUrl: './login.html',
+  styleUrl: './login.css',
+})
+export class LoginComponent {
+  private fb = inject(FormBuilder);
+  private authService = inject(AuthService);
+  private router = inject(Router);
+  private route = inject(ActivatedRoute);
+
+  // Проверяем, есть ли предупреждение в URL (пытался зайти без входа)
+  warning = this.route.snapshot.queryParamMap.get('warning');
+
+  form = this.fb.nonNullable.group({
+  username: ['', [Validators.required, Validators.maxLength(30)]],
+  password: ['', [Validators.required, Validators.maxLength(128)]],
+});
+
+  submit() {
+    if (this.form.invalid) return;
+    this.authService.login(this.form.getRawValue()).subscribe({
+      next: () => this.router.navigate(['/dashboard']),
+      error: (err) => alert('Ошибка входа: неверный логин или пароль'),
+    });
+  }
+}
+
+==== app/components/register/register.html ====
+<!-- register.component.html -->
+<div class="auth-container">
+  <h2>Регистрация</h2>
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <label>Имя пользователя: <input formControlName="username" /></label>
+    @if (form.controls.username.touched && form.controls.username.invalid) {
+      <span class="error">Только латиница, цифры, дефис и подчеркивание (мин. 3)</span>
+    }
+    @if (form.controls.username.touched && form.controls.username.hasError('maxlength')) {
+      <span class="error">Максимум 30 символов</span>
+    }
+
+    <label>Email: <input type="email" formControlName="email" /></label>
+    @if (form.controls.email.touched && form.controls.email.hasError('required')) {
+      <span class="error">Email обязателен</span>
+    }
+    @if (form.controls.email.touched && form.controls.email.hasError('email')) {
+      <span class="error">Введите корректный email</span>
+    }
+    @if (form.controls.email.pending) {
+      <span class="hint">Проверяем email…</span>
+    }
+    @if (form.controls.email.touched && form.controls.email.hasError('emailTaken')) {
+      <span class="error">Этот email уже зарегистрирован. <a routerLink="/login">Войти?</a></span>
+    }
+
+    <label>Пароль: <input type="password" formControlName="password" /></label>
+    @if (form.controls.password.touched && form.controls.password.invalid) {
+      <span class="error">Минимум 8 символов</span>
+    }
+
+    <label>Подтвердите пароль: <input type="password" formControlName="confirm_password" /></label>
+    
+    @if (form.hasError('passwordsMismatch') && form.controls.confirm_password.touched) {
+      <span class="error">Пароли не совпадают</span>
+    }
+
+    <button type="submit" [disabled]="form.invalid">Зарегистрироваться</button>
+  </form>
+  <p>Уже есть аккаунт? <a routerLink="/login">Войти</a></p>
+</div>
+
+==== app/components/register/register.ts ====
+// register.component.ts
+import { Component, inject } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators, AbstractControl, ValidationErrors } from '@angular/forms';
+import { AuthService } from '../../services/auth.service';
+import { Router, RouterLink } from '@angular/router';
+import { Observable, of, map, catchError } from 'rxjs';
+
+@Component({
+  selector: 'app-register',
+  standalone: true,
+  imports: [ReactiveFormsModule, RouterLink],
+  templateUrl: './register.html',
+  styleUrl: './register.css',
+})
+export class RegisterComponent {
+  private fb = inject(FormBuilder);
+  private authService = inject(AuthService);
+  private router = inject(Router);
+
+  form = this.fb.nonNullable.group({
+    username: ['', [Validators.required, Validators.minLength(3),Validators.maxLength(30), Validators.pattern(/^[a-zA-Z0-9_-]+$/)]],
+    email: ['', [Validators.required, Validators.email, Validators.maxLength(254)], [this.emailTakenValidator.bind(this)]],
+    password: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(128)]],
+    confirm_password: ['', [Validators.required, Validators.maxLength(128)]],
+  }, { validators: this.passwordMatchValidator });
+
+  passwordMatchValidator(group: AbstractControl): ValidationErrors | null {
+    const pass = group.get('password')?.value;
+    const confirm = group.get('confirm_password')?.value;
+    return pass === confirm ? null : { passwordsMismatch: true };
+  }
+
+  private emailTakenValidator(control: AbstractControl): Observable<ValidationErrors | null> {
+    if (!control.value) return of(null);
+    
+    return this.authService.checkEmailExists(control.value).pipe(
+      map(res => res.exists ? { emailTaken: true } : null),
+      catchError(() => of(null)) // При ошибке сети не блокируем ввод
+    );
+  }
+
+  submit() {
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
+      return;
+    }
+    this.authService.register(this.form.getRawValue()).subscribe({
+      next: () => {
+        alert('Регистрация успешна! Кластер создается в фоне. Теперь вы можете войти.');
+        this.router.navigate(['/login']);
+      },
+      error: (err) => alert('Ошибка регистрации: ' + (err.error?.detail || 'Неизвестная ошибка')),
+    });
+  }
+}
+
+==== app/components/task-form/task-form.html ====
+<form [formGroup]="form" (ngSubmit)="submit()">
+  <label>
+    Тип:
+    <select formControlName="type">
+      <option value="deploy">deploy</option>
+      <option value="scale">scale</option>
+      <option value="update">update</option>
+      <option value="delete">delete</option>
+    </select>
+  </label>
+
+  <label>
+    Имя Deployment'а:
+    @if (form.controls.type.value === 'deploy') {
+      <input formControlName="name" placeholder="my-app" />
+    } @else {
+      <select formControlName="name">
+        <option value="" disabled>Выберите существующий</option>
+        @for (d of deployments(); track d.name) {
+          <option [value]="d.name">{{ d.name }}</option>
+        }
+      </select>
+    }
+      @if (deployments().length === 0 && form.controls.type.value !== 'deploy') {
+        <p class="error">Нет доступных Deployment'ов для управления. Сначала создайте хотя бы один через <code>deploy</code>.</p>
+      }
+  </label>
+  @if (form.controls.name.touched && form.controls.name.hasError('required')) {
+    <span class="error">Имя обязательно</span>
+  }
+  @if (form.controls.name.touched && form.controls.name.hasError('maxlength')) {
+    <span class="error">Максимум 63 символа</span>
+  }
+  @if (form.controls.name.touched && form.controls.name.hasError('pattern')) {
+    <span class="error">Имя должно быть DNS-label (a-z, 0-9, дефис)</span>
+  }
+  @if (form.controls.name.touched && form.controls.name.hasError('nameTaken')) {
+    <span class="error">Deployment с таким именем уже существует</span>
+  }
+
+  @if (form.controls.type.value === 'deploy' || form.controls.type.value === 'update') {
+    <label>
+      Образ:
+      <input formControlName="image" />
+    </label>
+    @if (form.controls.image.touched && form.controls.image.hasError('required')) {
+      <span class="error">Образ обязателен</span>
+    }
+    @if (form.controls.image.touched && form.controls.image.hasError('maxlength')) {
+      <span class="error">Слишком длинное имя образа</span>
+    }
+  }
+
+  @if (form.controls.type.value === 'deploy' || form.controls.type.value === 'scale') {
+    <label>
+      Реплики:
+      <input type="number" formControlName="replicas" />
+    </label>
+    @if (form.controls.replicas.touched && form.controls.replicas.hasError('required')) {
+      <span class="error">Реплики обязательны</span>
+    }
+    @if (form.controls.replicas.touched && form.controls.replicas.hasError('min')) {
+      <span class="error">Минимум 1 реплика</span>
+    }
+    @if (form.controls.replicas.touched && form.controls.replicas.hasError('max')) {
+      <span class="error">Максимум 100 реплик</span>
+    }
+  }
+
+  <button type="submit" [disabled]="form.invalid || (deployments().length === 0 && form.controls.type.value !== 'deploy')"> Отправить задачу </button>
+</form>
+
+==== app/components/task-form/task-form.ts ====
+// components/task-form/task-form.component.ts
+import { Component, inject, OnInit, signal, DestroyRef } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators, AbstractControl, ValidationErrors } from '@angular/forms';
+import { Router } from '@angular/router';
+import { TaskService } from '../../services/task.service';
+import { CreateTaskDto, TaskType } from '../../models/task.model';
+import { DeploymentSnapshot } from '../../models/cluster-event.model';
+import { Observable, of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+
+@Component({
+  selector: 'app-task-form',
+  standalone: true,
+  imports: [ReactiveFormsModule],
+  templateUrl: './task-form.html',
+  styleUrl: './task-form.css',
+})
+export class TaskFormComponent implements OnInit {
+  private fb = inject(FormBuilder);
+  private taskService = inject(TaskService);
+  private router = inject(Router);
+  private destroyRef = inject(DestroyRef);
+  readonly deployments = signal<DeploymentSnapshot[]>([]);
+
+  form = this.fb.nonNullable.group({
+    type: ['deploy' as TaskType, [Validators.required]],
+    name: [
+      '',
+      [Validators.required, Validators.maxLength(63), Validators.pattern(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/)],
+      [this.nameTakenValidator.bind(this)],
+    ],
+    image: ['nginx:latest', [Validators.required, Validators.maxLength(255)]],
+    replicas: [1, [Validators.required, Validators.min(1), Validators.max(100)]],
+  });
+
+  ngOnInit(): void {
+    this.taskService.getDeployments().subscribe({
+      next: (data) => this.deployments.set(data),
+      error: (err) => console.error('Failed to load deployments', err),
+    });
+
+    this.form.controls.type.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((type) => {
+      const nameControl = this.form.controls.name;
+      const imageControl = this.form.controls.image;
+      const replicasControl = this.form.controls.replicas;
+
+      nameControl.reset('');
+      nameControl.clearAsyncValidators();
+      nameControl.setValidators([Validators.required, Validators.maxLength(63), Validators.pattern(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/)]);
+
+      if (type === 'deploy') {
+        nameControl.setAsyncValidators([this.nameTakenValidator.bind(this)]);
+        imageControl.setValidators([Validators.required, Validators.maxLength(255)]);
+        replicasControl.setValidators([Validators.required, Validators.min(1), Validators.max(100)]);
+      } else if (type === 'scale') {
+        imageControl.clearValidators();
+        replicasControl.setValidators([Validators.required, Validators.min(1), Validators.max(100)]);
+      } else if (type === 'update') {
+        imageControl.setValidators([Validators.required, Validators.maxLength(255)]);
+        replicasControl.clearValidators();
+      } else if (type === 'delete') {
+        imageControl.clearValidators();
+        replicasControl.clearValidators();
+      }
+
+      nameControl.updateValueAndValidity();
+      imageControl.updateValueAndValidity();
+      replicasControl.updateValueAndValidity();
+    });
+  }
+
+private nameTakenValidator(control: AbstractControl): Observable<ValidationErrors | null> {
+  if (this.form?.controls.type.value !== 'deploy') return of(null);
+  const value = (control.value ?? '').trim();
+  if (!value) return of(null);
+
+  return this.taskService.deploymentExists(value).pipe(
+    map((res) => (res.exists ? { nameTaken: true } : null)),
+    catchError(() => of(null)),
+  );
+}
+
+  submit(): void {
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
+      return;
+    }
+
+    const raw = this.form.getRawValue();
+    const payload: Record<string, unknown> = { name: raw.name };
+
+    if (raw.type === 'deploy') {
+      payload['image'] = raw.image;
+      payload['replicas'] = raw.replicas;
+    } else if (raw.type === 'scale') {
+      payload['replicas'] = raw.replicas;
+    } else if (raw.type === 'update') {
+      payload['image'] = raw.image;
+    }
+
+    const dto: CreateTaskDto = {
+      type: raw.type,
+      payload,
+    };
+
+    this.taskService.enqueue(dto).subscribe({
+      next: () => this.router.navigate(['/dashboard']),
+      error: (err) => console.error('Failed to enqueue task', err),
+    });
+  }
+}
+
+==== app/directives/highlight.directive.ts ====
+// directives/highlight.directive.ts
+import { Directive, ElementRef, Input, OnChanges, inject } from '@angular/core';
+import { TaskStatus } from '../models/task.model';
+
+@Directive({
+  selector: '[appHighlight]',
+  standalone: true,
+})
+export class HighlightDirective implements OnChanges {
+  @Input('appHighlight') status: TaskStatus = 'pending';
+  private el = inject(ElementRef<HTMLElement>);
+
+  ngOnChanges(): void {
+    const color =
+      this.status === 'done'
+        ? '#e6ffe6'
+        : this.status === 'failed'
+          ? '#ffe6e6'
+          : this.status === 'processing'
+            ? '#fff8e1'
+            : 'transparent';
+    this.el.nativeElement.style.backgroundColor = color;
+  }
+}
+
+==== app/guards/auth.guard.ts ====
+import { inject } from '@angular/core';
+import { Router, CanActivateFn } from '@angular/router';
+import { AuthService } from '../services/auth.service';
+
+export const authGuard: CanActivateFn = () => {
+  const authService = inject(AuthService);
+  const router = inject(Router);
+
+  if (authService.isLoggedIn()) {
+    return true;
+  }
+
+  return router.createUrlTree(['/login'], { queryParams: { warning: 'auth_required' } });
+};
+
+==== app/interceptors/auth.interceptor.ts ====
+import { HttpInterceptorFn } from '@angular/common/http';
+import { inject } from '@angular/core';
+import { AuthService } from '../services/auth.service';
+
+export const authInterceptor: HttpInterceptorFn = (req, next) => {
+  const authService = inject(AuthService);
+  const token = authService.getToken();
+
+  if (token) {
+    const cloned = req.clone({
+      setHeaders: { Authorization: `Bearer ${token}` }
+    });
+    return next(cloned);
+  }
+  return next(req);
+};
+
+==== app/models/auth.model.ts ====
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface RegisterRequest {
+  username: string;
+  email: string;
+  password: string;
+  confirm_password: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+}
+
+==== app/models/cluster-event.model.ts ====
+// models/cluster-event.model.ts
+
+export interface DeploymentSnapshot {
+  name: string;
+  namespace: string;
+  replicas: number;
+  availableReplicas: number;
+  readyReplicas: number;
+  images: string[];
+}
+
+export interface DeploymentEvent {
+  kind: 'deployment';
+  tenant_id: string;
+  type: 'ADDED' | 'MODIFIED' | 'DELETED';
+  object: DeploymentSnapshot;
+}
+
+export interface TaskEvent {
+  kind: 'task';
+  tenant_id: string;
+  task_id: string;
+  status: 'done' | 'failed';
+}
+
+export type ClusterEvent = DeploymentEvent | TaskEvent;
+
+==== app/models/task.model.ts ====
+// models/task.model.ts
+export type TaskType = 'deploy' | 'scale' | 'update' | 'delete';
+export type TaskStatus = 'pending' | 'processing' | 'done' | 'failed';
+
+export interface Task {
+  id: string;
+  tenant_id: string;
+  type: TaskType;
+  payload: Record<string, unknown>;
+  status: TaskStatus;
+}
+
+export interface CreateTaskDto {
+  type: TaskType;
+  payload: Record<string, unknown>;
+}
+
+==== app/pipes/status.pipe.ts ====
+// pipes/status.pipe.ts
+import { Pipe, PipeTransform } from '@angular/core';
+import { TaskStatus } from '../models/task.model';
+
+@Pipe({
+  name: 'status',
+  standalone: true,
+  pure: true,
+})
+export class StatusPipe implements PipeTransform {
+  private readonly labels: Record<TaskStatus, string> = {
+    pending: 'В очереди',
+    processing: 'Выполняется',
+    done: 'Готово',
+    failed: 'Ошибка',
+  };
+
+  transform(value: TaskStatus): string {
+    return this.labels[value] ?? value;
+  }
+}
+
+==== app/services/api.service.ts ====
+// services/api.service.ts
+import { HttpClient } from '@angular/common/http';
+import { Observable } from 'rxjs';
+
+export class ApiService<T> {
+  constructor(
+    protected http: HttpClient,
+    protected baseUrl: string,
+  ) {}
+
+  getAll(): Observable<T[]> {
+    return this.http.get<T[]>(this.baseUrl);
+  }
+
+  getById(id: string): Observable<T> {
+    return this.http.get<T>(`${this.baseUrl}/${id}`);
+  }
+
+  create(dto: Partial<T>): Observable<T> {
+    return this.http.post<T>(this.baseUrl, dto);
+  }
+
+  update(id: string, dto: Partial<T>): Observable<T> {
+    return this.http.put<T>(`${this.baseUrl}/${id}`, dto);
+  }
+
+  delete(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/${id}`);
+  }
+}
+
+==== app/services/auth.service.ts ====
+import { Injectable, signal, computed, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Router } from '@angular/router';
+import { tap } from 'rxjs/operators';
+import { LoginRequest, RegisterRequest, TokenResponse } from '../models/auth.model';
+import { TaskService } from './task.service';
+import { Observable } from 'rxjs';
+
+@Injectable({ providedIn: 'root' })
+export class AuthService {
+  private http = inject(HttpClient);
+  private router = inject(Router);
+  private taskService = inject(TaskService);
+
+  // Инициализируем сигнал токеном из localStorage (чтобы сессия жила после перезагрузки)
+  private _token = signal<string | null>(localStorage.getItem('token'));
+  
+  // Публичный computed-сигнал для проверки статуса
+  readonly isLoggedIn = computed(() => !!this._token());
+  
+  // Имя пользователя (извлекаем из payload токена)
+  readonly currentUser = computed(() => {
+    const token = this._token();
+    if (!token) return null;
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1]));
+      return payload.sub as string;
+    } catch {
+      return null;
+    }
+  });
+
+  getToken(): string | null {
+    return this._token();
+  }
+
+  login(data: LoginRequest) {
+    return this.http.post<TokenResponse>('http://localhost:8000/login', data).pipe(
+      tap((res) => {
+        localStorage.setItem('token', res.access_token);
+        this._token.set(res.access_token);
+      })
+    );
+  }
+
+  register(data: RegisterRequest) {
+    return this.http.post('http://localhost:8000/register', data);
+  }
+
+  logout(): void {
+    localStorage.removeItem('token');
+    this._token.set(null);
+    this.taskService.tasksResource.set([]); 
+    this.router.navigate(['/login']);
+  }
+
+  deleteAccount(): Observable<void> {
+    return this.http.delete<void>('http://localhost:8000/users/me');
+  }
+
+  updateProfile(username: string): Observable<any> {
+    return this.http.put('http://localhost:8000/users/me', { username });
+  }
+
+  checkEmailExists(email: string): Observable<{ exists: boolean }> {
+    return this.http.get<{ exists: boolean }>(
+      'http://localhost:8000/users/exists',
+      { params: { email } }
+    );
+  }
+}
+
+==== app/services/task.service.ts ====
+import { Injectable, inject } from '@angular/core';
+import { HttpClient, httpResource } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { ApiService } from './api.service';
+import { CreateTaskDto, Task } from '../models/task.model';
+import { DeploymentSnapshot } from '../models/cluster-event.model';
+
+@Injectable({ providedIn: 'root' })
+export class TaskService extends ApiService<Task> {
+  constructor() {
+    super(inject(HttpClient), 'http://localhost:8000/tasks');
+  }
+
+  readonly tasksResource = httpResource<Task[]>(() => 'http://localhost:8000/tasks');
+
+  enqueue(dto: CreateTaskDto): Observable<Task> {
+    return this.http.post<Task>(this.baseUrl, dto);
+  }
+
+  getDeployments(): Observable<DeploymentSnapshot[]> {
+    return this.http.get<DeploymentSnapshot[]>('http://localhost:8000/clusters/deployments');
+  }
+
+  deploymentExists(name: string): Observable<{ exists: boolean }> {
+    return this.http.get<{ exists: boolean }>(`http://localhost:8000/clusters/deployments/${name}/exists`);
+  }
+
+  deleteTask(taskId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/${taskId}`);
+  }
+}
+
+==== app/services/websocket.service.ts ====
+// services/websocket.service.ts
+import { Injectable, inject } from '@angular/core';
+import { Observable, retry, timer } from 'rxjs';
+import { ClusterEvent } from '../models/cluster-event.model';
+import { AuthService } from './auth.service'; // Предполагается, что сервис будет создан на 3 этапе
+
+@Injectable({ providedIn: 'root' })
+export class WebSocketService {
+  private socket: WebSocket | null = null;
+  private authService = inject(AuthService);
+
+  connect(): Observable<ClusterEvent> {
+    return new Observable<ClusterEvent>((subscriber) => {
+      const token = this.authService.getToken(); // Метод получения токена
+      if (!token) {
+        subscriber.error('No token available');
+        return;
+      }
+      this.socket = new WebSocket(`ws://localhost:8000/ws?token=${token}`);
+      
+      this.socket.onmessage = (event) => {
+        try {
+          subscriber.next(JSON.parse(event.data) as ClusterEvent);
+        } catch {
+          // Игнорируем невалидный JSON, чтобы поток не рвался.
+        }
+      };
+      this.socket.onerror = (err) => subscriber.error(err);
+      this.socket.onclose = () => subscriber.complete();
+
+      // Teardown-функция: вызывается при unsubscribe().
+      return () => {
+        this.socket?.close();
+        this.socket = null;
+      };
+    }).pipe(
+      retry({
+        count: 10,
+        delay: (_error, retryCount) => timer(1000 * 2 ** (retryCount - 1)),
+      }),
+    );
+  }
+}
+
+==== index.html ====
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mini-Paas-Docker</title>
+  <base href="/">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+</head>
+<body>
+  <app-root></app-root>
+</body>
+</html>
+
+==== main.ts ====
+// main.ts
+import { bootstrapApplication } from '@angular/platform-browser';
+import { AppComponent } from './app/app.component';
+import { appConfig } from './app/app.config';
+
+bootstrapApplication(AppComponent, appConfig);

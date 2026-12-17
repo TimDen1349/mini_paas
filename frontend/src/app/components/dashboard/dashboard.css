@@ -43,6 +43,30 @@ header a:hover {
   text-decoration: none;
 }
 
+/* Блок «удалить задачу» внутри шапки */
+header > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  /* inline margin-top:10px в HTML можно убрать — здесь уже задано */
+  margin-top: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--gray-200);
+}
+
+header > div select {
+  flex: 1 1 300px;
+  max-width: 480px;
+  margin-top: 0;
+}
+
+header > div button {
+  flex: 0 0 auto;
+  margin-top: 0;
+}
+
 /* ---------- Заголовки секций ---------- */
 h2 {
   margin: 36px 0 16px;
@@ -73,12 +97,12 @@ ul li strong {
   color: var(--gray-900);
 }
 
-/* ---------- Кнопка «Выйти» (в дашборде она единственная) ---------- */
+/* ---------- Кнопки ---------- */
 button {
   margin-top: 8px;
   color: var(--gray-700);
   background-color: var(--white);
-  border-color: var(--gray-300);
+  border: 1px solid var(--gray-300);
   box-shadow: var(--shadow-sm);
 }
 
@@ -88,7 +112,46 @@ button:hover:not(:disabled) {
   border-color: var(--blue-500);
 }
 
+/* Опасное действие (удаление аккаунта) — на случай инлайнового color:red */
+button[style*="red"] {
+  color: var(--danger) !important;
+  border-color: var(--danger);
+}
+
+button[style*="red"]:hover:not(:disabled) {
+  color: var(--white) !important;
+  background-color: var(--danger);
+  border-color: var(--danger);
+}
+
+/* ---------- Адаптивность ---------- */
 @media (max-width: 640px) {
-  header { flex-direction: column; align-items: flex-start; }
-  header a { width: 100%; justify-content: center; }
+  header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  header a {
+    width: 100%;
+    justify-content: center;
+  }
+  header > div {
+    padding-top: 12px;
+  }
+  header > div select {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  header > div button {
+    width: 100%;
+  }
+}
+
+button.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+button.danger:hover:not(:disabled) {
+  color: var(--white);
+  background-color: var(--danger);
+  border-color: var(--danger);
 }

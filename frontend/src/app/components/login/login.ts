@@ -21,9 +21,9 @@ export class LoginComponent {
   warning = this.route.snapshot.queryParamMap.get('warning');
 
   form = this.fb.nonNullable.group({
-    username: ['', Validators.required],
-    password: ['', Validators.required],
-  });
+  username: ['', [Validators.required, Validators.maxLength(30)]],
+  password: ['', [Validators.required, Validators.maxLength(128)]],
+});
 
   submit() {
     if (this.form.invalid) return;

@@ -14,3 +14,11 @@ export interface TokenResponse {
   access_token: string;
   token_type: string;
 }
+
+export interface AdminUser {
+  username: string;
+  tenant_id: string;
+  email: string;
+  role: 'user' | 'admin';
+  created_at: string | null;
+}
