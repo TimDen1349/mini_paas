@@ -1,0 +1,14 @@
+[Unit]
+Description=Mini-PaaS Frontend
+After=network.target
+
+[Service]
+Type=simple
+User=deploy
+WorkingDirectory=/opt/mini-paas/frontend
+ExecStart=/usr/bin/serve -s dist/frontend/browser -l 4200
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

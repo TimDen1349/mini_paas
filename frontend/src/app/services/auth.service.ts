@@ -33,7 +33,7 @@ export class AuthService {
   }
 
   login(data: LoginRequest) {
-    return this.http.post<TokenResponse>('http://localhost:8000/login', data).pipe(
+    return this.http.post<TokenResponse>('${environment.apiUrl}/login', data).pipe(
       tap((res) => {
         localStorage.setItem('token', res.access_token);
         this._token.set(res.access_token);
@@ -42,7 +42,7 @@ export class AuthService {
   }
 
   register(data: RegisterRequest) {
-    return this.http.post('http://localhost:8000/register', data);
+    return this.http.post('${environment.apiUrl}/register', data);
   }
 
   logout(): void {
@@ -53,16 +53,16 @@ export class AuthService {
   }
 
   deleteAccount(): Observable<void> {
-    return this.http.delete<void>('http://localhost:8000/users/me');
+    return this.http.delete<void>('${environment.apiUrl}/users/me');
   }
 
   updateProfile(username: string): Observable<any> {
-    return this.http.put('http://localhost:8000/users/me', { username });
+    return this.http.put('${environment.apiUrl}/users/me', { username });
   }
 
   checkEmailExists(email: string): Observable<{ exists: boolean }> {
     return this.http.get<{ exists: boolean }>(
-      'http://localhost:8000/users/exists',
+      '${environment.apiUrl}/users/exists',
       { params: { email } }
     );
   }
@@ -79,10 +79,10 @@ export class AuthService {
   });
 
   getAllUsers(): Observable<AdminUser[]> {
-    return this.http.get<AdminUser[]>('http://localhost:8000/admin/users');
+    return this.http.get<AdminUser[]>('${environment.apiUrl}/admin/users');
   }
 
   deleteUser(tenantId: string): Observable<void> {
-    return this.http.delete<void>(`http://localhost:8000/admin/users/${tenantId}`);
+    return this.http.delete<void>('${environment.apiUrl}/admin/users/${tenantId}');
   }
 }

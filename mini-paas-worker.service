@@ -1,0 +1,15 @@
+[Unit]
+Description=Mini-PaaS Worker
+After=network.target postgresql.service docker.service
+
+[Service]
+Type=simple
+User=deploy
+WorkingDirectory=/opt/mini-paas
+EnvironmentFile=/opt/mini-paas/.env
+ExecStart=/opt/mini-paas/.venv/bin/python -m worker.main
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

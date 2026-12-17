@@ -16,7 +16,7 @@ export class WebSocketService {
         subscriber.error('No token available');
         return;
       }
-      this.socket = new WebSocket(`ws://localhost:8000/ws?token=${token}`);
+      this.socket = new WebSocket('${environment.wsUrl}/ws?token=${token}');
       
       this.socket.onmessage = (event) => {
         try {

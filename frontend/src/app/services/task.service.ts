@@ -8,21 +8,21 @@ import { DeploymentSnapshot } from '../models/cluster-event.model';
 @Injectable({ providedIn: 'root' })
 export class TaskService extends ApiService<Task> {
   constructor() {
-    super(inject(HttpClient), 'http://localhost:8000/tasks');
+    super(inject(HttpClient), '${environment.apiUrl}/tasks');
   }
 
-  readonly tasksResource = httpResource<Task[]>(() => 'http://localhost:8000/tasks');
+  readonly tasksResource = httpResource<Task[]>(() => '${environment.apiUrl}/tasks');
 
   enqueue(dto: CreateTaskDto): Observable<Task> {
     return this.http.post<Task>(this.baseUrl, dto);
   }
 
   getDeployments(): Observable<DeploymentSnapshot[]> {
-    return this.http.get<DeploymentSnapshot[]>('http://localhost:8000/clusters/deployments');
+    return this.http.get<DeploymentSnapshot[]>('${environment.apiUrl}/clusters/deployments');
   }
 
   deploymentExists(name: string): Observable<{ exists: boolean }> {
-    return this.http.get<{ exists: boolean }>(`http://localhost:8000/clusters/deployments/${name}/exists`);
+    return this.http.get<{ exists: boolean }>('${environment.apiUrl}/clusters/deployments/${name}/exists');
   }
 
   deleteTask(taskId: string): Observable<void> {

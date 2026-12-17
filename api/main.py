@@ -160,16 +160,15 @@ async def lifespan(app: FastAPI):
         pass
     await _pool.close()
 
-
 app = FastAPI(lifespan=lifespan)
+CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:4200").split(",")]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:4200"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 
 # ---------- Pydantic ----------
 

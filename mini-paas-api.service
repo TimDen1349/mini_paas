@@ -1,0 +1,15 @@
+[Unit]
+Description=Mini-PaaS API
+After=network.target postgresql.service docker.service
+
+[Service]
+Type=simple
+User=deploy
+WorkingDirectory=/opt/mini-paas
+EnvironmentFile=/opt/mini-paas/.env
+ExecStart=/opt/mini-paas/.venv/bin/uvicorn api.main:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

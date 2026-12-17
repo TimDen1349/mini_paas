@@ -1,4 +1,3 @@
--- schema.sql
 CREATE TABLE IF NOT EXISTS tasks (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id    TEXT NOT NULL,
@@ -13,7 +12,6 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS idx_tasks_tenant_status
     ON tasks (tenant_id, status);
 
--- Функция для автоматического обновления updated_at
 CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$
 BEGIN
