@@ -78,16 +78,16 @@ export class TaskFormComponent implements OnInit {
     });
   }
 
-private nameTakenValidator(control: AbstractControl): Observable<ValidationErrors | null> {
-  if (this.form?.controls.type.value !== 'deploy') return of(null);
-  const value = (control.value ?? '').trim();
-  if (!value) return of(null);
+  private nameTakenValidator(control: AbstractControl): Observable<ValidationErrors | null> {
+    if (this.form?.controls.type.value !== 'deploy') return of(null);
+    const value = (control.value ?? '').trim();
+    if (!value) return of(null);
 
-  return this.taskService.deploymentExists(value).pipe(
-    map((res) => (res.exists ? { nameTaken: true } : null)),
-    catchError(() => of(null)),
-  );
-}
+    return this.taskService.deploymentExists(value).pipe(
+      map((res) => (res.exists ? { nameTaken: true } : null)),
+      catchError(() => of(null)),
+    );
+  }
 
   submit(): void {
     if (this.form.invalid) {
