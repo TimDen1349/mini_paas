@@ -25,4 +25,3 @@ async def watch_deployments(tenant_id: str) -> None:
         raise
     except Exception as exc:
         log.error("Watcher for tenant '%s' crashed: %s", tenant_id, exc)
-        # Не raise — supervisor перезапустит через 30 с

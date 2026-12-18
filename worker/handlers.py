@@ -1,8 +1,9 @@
 # worker/handlers.py
 from __future__ import annotations
-
+from .services.db import get_pool
+from .services.ports import start_port_forward, stop_port_forward
 import re
-
+from typing import Any
 from kr8s.asyncio.objects import Deployment
 
 from .queue.base import Task
@@ -14,6 +15,7 @@ from .services.k8s import (
     update_deployment_image,
 )
 from .utils import InvalidTaskError, log, with_error_handling
+from kr8s.asyncio.objects import Deployment, Service
 
 _DNS_LABEL = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
 _MAX_REPLICAS = 100
@@ -38,6 +40,14 @@ def _validate_replicas(replicas: int) -> int:
         )
     return replicas
 
+def _validate_port(value: Any) -> int:
+    try:
+        port = int(value)
+    except (ValueError, TypeError):
+        raise InvalidTaskError(f"payload.port '{value}' must be an integer")
+    if not (1 <= port <= 65535):
+        raise InvalidTaskError(f"payload.port must be 1..65535, got {port}")
+    return port
 
 def _validate_tenant(tenant_id: str) -> str:
     if not isinstance(tenant_id, str) or not _DNS_LABEL.match(tenant_id):
@@ -53,8 +63,13 @@ async def handle_deploy(task: Task) -> None:
     image = _validate_image(task.payload.get("image", ""))
     replicas = _validate_replicas(task.payload.get("replicas", 1))
     deploy_name = _validate_name(task.payload.get("name", "app"), "name")
+    container_port = _validate_port(task.payload.get("port", 80))
 
-    # Клиент нужен напрямую: мы конструируем объект Deployment вручную.
+    pool = get_pool()
+    if pool is None:
+        raise InvalidTaskError("DB pool not initialized")
+    host_port = await pool.fetchval("SELECT nextval('deployment_host_port_seq')")
+
     client = await get_client_for_user(tenant_id)
     ns = await ensure_namespace(tenant_id, tenant_id)
 
@@ -62,14 +77,25 @@ async def handle_deploy(task: Task) -> None:
         {
             "apiVersion": "apps/v1",
             "kind": "Deployment",
-            "metadata": {"name": deploy_name, "namespace": ns.name},
+            "metadata": {
+                "name": deploy_name,
+                "namespace": ns.name,
+                "annotations": {
+                    "mini-paas/host-port": str(host_port),
+                    "mini-paas/container-port": str(container_port),
+                },
+            },
             "spec": {
                 "replicas": replicas,
                 "selector": {"matchLabels": {"app": deploy_name}},
                 "template": {
                     "metadata": {"labels": {"app": deploy_name}},
                     "spec": {
-                        "containers": [{"name": deploy_name, "image": image}]
+                        "containers": [{
+                            "name": deploy_name,
+                            "image": image,
+                            "ports": [{"containerPort": container_port, "protocol": "TCP"}],
+                        }]
                     },
                 },
             },
@@ -78,11 +104,36 @@ async def handle_deploy(task: Task) -> None:
     )
     await deployment.create()
 
-    log.info(
-        "Deployed '%s' in '%s' (tenant='%s') image='%s' replicas=%d",
-        deploy_name, ns.name, tenant_id, image, replicas,
+    # Service для балансировки запросов при нескольких репликах
+    service = Service(
+        {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {"name": deploy_name, "namespace": ns.name},
+            "spec": {
+                "selector": {"app": deploy_name},
+                "ports": [{
+                    "name": "http",
+                    "port": container_port,
+                    "targetPort": container_port,
+                    "protocol": "TCP",
+                }],
+            },
+        },
+        api=client,
     )
+    try:
+        await service.create()
+    except Exception as exc:
+        # Service мог уже существовать, если deploy с тем же именем делает update
+        log.warning("Service create for %s: %s (продолжаем)", deploy_name, exc)
 
+    await start_port_forward(tenant_id, deploy_name, host_port, container_port)
+
+    log.info(
+        "Deployed '%s' in '%s' (tenant='%s') image='%s' replicas=%d port=%d→%d",
+        deploy_name, ns.name, tenant_id, image, replicas, host_port, container_port,
+    )
 
 @with_error_handling
 async def handle_scale(task: Task) -> None:
@@ -118,10 +169,20 @@ async def handle_delete(task: Task) -> None:
     tenant_id = _validate_tenant(task.tenant_id)
     deploy_name = _validate_name(task.payload.get("name", "app"), "name")
 
+    await stop_port_forward(tenant_id, deploy_name)
+
+    # Удаляем и Service, и Deployment
+    client = await get_client_for_user(tenant_id)
+    try:
+        svc = Service(deploy_name, namespace=tenant_id, api=client)
+        if await svc.exists():
+            await svc.delete()
+    except Exception as exc:
+        log.warning("Service delete for %s: %s", deploy_name, exc)
+
     await delete_deployment(tenant_id, deploy_name, tenant_id)
 
     log.info("Deleted deployment '%s' from tenant '%s'", deploy_name, tenant_id)
-
 
 HANDLERS = {
     "deploy": handle_deploy,

@@ -18,6 +18,8 @@ from .services.events import sync_tenant_deployments
 from .services.watcher import watch_deployments
 from .utils import log
 from .services.kubeconfig import KUBECONFIG_DIR, create_kind_cluster
+from .services.db import set_pool
+from .services.ports import restore_port_forwards
 
 # DSN вынесен в env (было хардкодом)
 DSN = os.getenv("DATABASE_URL")
@@ -102,12 +104,22 @@ async def main() -> None:
         DSN, min_size=2, max_size=10, timeout=10.0,
         command_timeout=30.0, max_inactive_connection_lifetime=60.0,
     )
+    set_pool(pool)
     queue = PostgresTaskQueue(pool)
 
     watchers: dict[str, asyncio.Task] = {}
     supervisor_task = asyncio.create_task(watcher_supervisor(pool, watchers))
     sync_task = asyncio.create_task(snapshot_sync_loop(pool))
-
+    
+    async def _restore():
+        try:
+            rows = await pool.fetch("SELECT original_username FROM users")
+            tids = [r["original_username"] for r in rows]
+            await restore_port_forwards(tids)
+        except Exception as exc:
+            log.warning("restore_port_forwards: %s", exc)
+    asyncio.create_task(_restore())
+    
     log.info("Worker started")
     try:
         await fair_loop(queue)
@@ -117,6 +129,7 @@ async def main() -> None:
         for t in watchers.values():
             t.cancel()
         await pool.close()
+   
 
 
 if __name__ == "__main__":

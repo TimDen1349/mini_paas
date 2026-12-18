@@ -7,6 +7,8 @@ export interface DeploymentSnapshot {
   availableReplicas: number;
   readyReplicas: number;
   images: string[];
+  host_port?: number | null;
+  container_port?: number;
 }
 
 export interface DeploymentEvent {

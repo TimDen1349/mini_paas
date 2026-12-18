@@ -24,3 +24,4 @@ DROP TRIGGER IF EXISTS trg_tasks_updated_at ON tasks;
 CREATE TRIGGER trg_tasks_updated_at
     BEFORE UPDATE ON tasks
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE SEQUENCE IF NOT EXISTS deployment_host_port_seq START 30000;

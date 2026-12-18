@@ -13,6 +13,14 @@
     Имя Deployment'а:
     @if (form.controls.type.value === 'deploy') {
       <input formControlName="name" placeholder="my-app" />
+      <label>
+    	Container port:
+    	<input type="number" formControlName="port" />
+    	<small>Порт, который слушает контейнер внутри (80 для nginx, 80 для nginxdemos/hello).</small>
+      </label>
+      @if (form.controls.port.touched && form.controls.port.invalid) {
+    	<span class="error">Введите порт от 1 до 65535</span>
+      }
     } @else {
       <select formControlName="name">
         <option value="" disabled>Выберите существующий</option>

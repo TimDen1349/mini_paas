@@ -86,7 +86,9 @@ async def ensure_admin_exists() -> None:
     if not admin_username or not admin_password:
         print("ADMIN_USERNAME / ADMIN_PASSWORD not set — admin seeding skipped.")
         return
-
+    if _pool is not None:
+        await _pool.execute("CREATE SEQUENCE IF NOT EXISTS deployment_host_port_seq START 30000")
+    
     # 1. Админ уже есть?
     if _pool is not None: 
         row = await _pool.fetchrow(

@@ -22,6 +22,11 @@ export class DashboardComponent implements OnInit {
   private taskService = inject(TaskService);
   private authService = inject(AuthService);
   private destroyRef = inject(DestroyRef);
+  readonly publicHost = location.hostname;
+
+  getDeployUrl(hostPort: number): string {
+    return `http://${this.publicHost}:${hostPort}`;
+  }
   
   readonly tasksResource = this.taskService.tasksResource;
   readonly deployments = signal<DeploymentSnapshot[]>([]);

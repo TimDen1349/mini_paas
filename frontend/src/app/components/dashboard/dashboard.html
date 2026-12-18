@@ -44,14 +44,17 @@
 
   <h2>Deployment'ы (live)</h2>
   <ul>
-    @for (d of deployments(); track d.name) {
-      <li>
-        <strong>{{ d.name }}</strong>
-        — реплики: {{ d.availableReplicas }}/{{ d.replicas }}
-        — образы: {{ d.images.join(', ') }}
-      </li>
-    } @empty {
-      <li>Ожидание событий от кластера…</li>
+  @for (d of deployments(); track d.name) {
+    <li>
+      <strong>{{ d.name }}</strong>
+      — реплики: {{ d.availableReplicas }}/{{ d.replicas }}
+      — образы: {{ d.images.join(', ') }}
+      @if (d.host_port) {
+        — <a [href]="getDeployUrl(d.host_port)" target="_blank">
+          {{ getDeployUrl(d.host_port) }}
+        </a>
+      }
+    </li>
     }
   </ul>
   <button (click)="logout()">Выйти</button>

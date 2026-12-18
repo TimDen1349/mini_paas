@@ -32,6 +32,7 @@ export class TaskFormComponent implements OnInit {
     ],
     image: ['nginx:1.27', [Validators.required, Validators.maxLength(255)]],
     replicas: [1, [Validators.required, Validators.min(1), Validators.max(100)]],
+    port: [80, [Validators.required, Validators.min(1), Validators.max(65535)]],
   });
 
   ngOnInit(): void {
@@ -50,7 +51,7 @@ export class TaskFormComponent implements OnInit {
       nameControl.reset('');
       nameControl.clearAsyncValidators();
       nameControl.setValidators([Validators.required, Validators.maxLength(63), Validators.pattern(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/)]);
-
+      const portControl = this.form.controls.port;
       if (type === 'deploy') {
         nameControl.setAsyncValidators([this.nameTakenValidator.bind(this)]);
         imageControl.setValidators([Validators.required, Validators.maxLength(255)]);
@@ -65,6 +66,12 @@ export class TaskFormComponent implements OnInit {
         imageControl.clearValidators();
         replicasControl.clearValidators();
       }
+      if (type === 'deploy') {
+	portControl.setValidators([Validators.required, Validators.min(1), Validators.max(65535)]);
+      } else {
+  	portControl.clearValidators();
+      }
+      portControl.updateValueAndValidity();
 
       nameControl.updateValueAndValidity();
       imageControl.updateValueAndValidity();
@@ -95,6 +102,7 @@ private nameTakenValidator(control: AbstractControl): Observable<ValidationError
     if (raw.type === 'deploy') {
       payload['image'] = raw.image;
       payload['replicas'] = raw.replicas;
+      payload['port'] = raw.port;
     } else if (raw.type === 'scale') {
       payload['replicas'] = raw.replicas;
     } else if (raw.type === 'update') {

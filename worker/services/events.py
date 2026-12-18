@@ -18,6 +18,18 @@ def build_deployment_snapshot(raw: dict[str, Any]) -> dict[str, Any]:
     meta = raw.get("metadata", {})
     spec = raw.get("spec", {})
     status = raw.get("status", {})
+    ann = meta.get("annotations") or {}
+    hp = ann.get("mini-paas/host-port")
+    cp = ann.get("mini-paas/container-port", "80")
+    try:
+        host_port = int(hp) if hp else None
+    except (ValueError, TypeError):
+        host_port = None
+    try:
+        container_port = int(cp)
+    except (ValueError, TypeError):
+        container_port = 80
+
     return {
         "name": meta.get("name"),
         "namespace": meta.get("namespace"),
@@ -28,6 +40,8 @@ def build_deployment_snapshot(raw: dict[str, Any]) -> dict[str, Any]:
             c.get("image")
             for c in spec.get("template", {}).get("spec", {}).get("containers", [])
         ],
+        "host_port": host_port,
+        "container_port": container_port,
     }
 
 
