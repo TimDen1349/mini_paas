@@ -1,4 +1,3 @@
-// models/task.model.ts
 export type TaskType = 'deploy' | 'scale' | 'update' | 'delete';
 export type TaskStatus = 'pending' | 'processing' | 'done' | 'failed';
 

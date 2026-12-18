@@ -1,4 +1,3 @@
-// frontend/src/app/components/dashboard/dashboard.component.ts
 import { Component, OnInit, inject, DestroyRef, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { WebSocketService } from '../../services/websocket.service';

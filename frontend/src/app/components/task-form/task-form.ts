@@ -1,4 +1,3 @@
-// components/task-form/task-form.component.ts
 import { Component, inject, OnInit, signal, DestroyRef } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators, AbstractControl, ValidationErrors } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -30,7 +29,7 @@ export class TaskFormComponent implements OnInit {
       [Validators.required, Validators.maxLength(63), Validators.pattern(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/)],
       [this.nameTakenValidator.bind(this)],
     ],
-    image: ['nginx:latest', [Validators.required, Validators.maxLength(255)]],
+    image: ['nginx:1.27', [Validators.required, Validators.maxLength(255)]],
     replicas: [1, [Validators.required, Validators.min(1), Validators.max(100)]],
   });
 

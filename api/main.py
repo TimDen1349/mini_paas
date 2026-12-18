@@ -68,24 +68,7 @@ async def refresh_deployments_cache(tenant_id: str) -> None:
     except Exception as e:
         print(f"Failed to refresh deployments cache for '{tenant_id}': {e}")
 
-async def _create_admin_cluster(tenant_id: str) -> None:
-    """Фоновая задача: создать kind-кластер для админа (fire-and-forget)."""
-    try:
-        await create_kind_cluster(tenant_id)
-        print(f"Cluster for admin '{tenant_id}' created.")
-    except Exception as e:
-        print(f"Failed to create cluster for admin '{tenant_id}': {e}")
-
-
 async def ensure_admin_exists() -> None:
-    """
-    Идемпотентное сидирование админа из env.
-    Логика:
-      - если в БД уже есть role='admin' — ничего не делаем;
-      - если пользователь с ADMIN_USERNAME уже есть (role='user') — повышаем;
-      - иначе — создаём нового пользователя с role='admin'.
-    Кластер админу создаётся в фоне (если kubeconfig ещё нет).
-    """
     admin_username = os.getenv("ADMIN_USERNAME")
     admin_password = os.getenv("ADMIN_PASSWORD")
     admin_email = os.getenv("ADMIN_EMAIL") or (
@@ -96,7 +79,6 @@ async def ensure_admin_exists() -> None:
         print("ADMIN_USERNAME / ADMIN_PASSWORD not set — admin seeding skipped.")
         return
 
-    # 1. Админ уже есть?
     if _pool is not None: 
         row = await _pool.fetchrow(
             "SELECT original_username FROM users WHERE role = 'admin' LIMIT 1"
@@ -105,7 +87,6 @@ async def ensure_admin_exists() -> None:
             print(f"Admin already exists: {row['original_username']}")
             return
 
-        # 2. Пользователь с таким именем уже существует → повышаем
         existing = await _pool.fetchrow(
             "SELECT id, original_username FROM users WHERE username = $1 OR original_username = $1",
             admin_username,
@@ -135,7 +116,7 @@ async def lifespan(app: FastAPI):
 
     listener_task = asyncio.create_task(_notify_listener())
 
-    await ensure_admin_exists()  # <-- NEW
+    await ensure_admin_exists()
 
     try:
         rows = await _pool.fetch("SELECT original_username FROM users")
@@ -166,8 +147,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ---------- Pydantic ----------
-
 class TaskCreate(BaseModel):
     type: str = Field(..., pattern="^(deploy|scale|update|delete)$")
     payload: dict[str, Any] = Field(default_factory=dict)
@@ -182,7 +161,6 @@ class TaskOut(BaseModel):
 
 
 class UserRegister(BaseModel):
-    # Q2: ужесточённый regex — DNS-label (нижний регистр, дефис)
     username: str = Field(..., min_length=3, max_length=30,
                           pattern=r'^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
     email: EmailStr
@@ -210,8 +188,6 @@ class UserUpdate(BaseModel):
     username: str = Field(..., min_length=3, max_length=30,
                           pattern=r'^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
 
-
-# ---------- Tasks ----------
 
 @app.post("/tasks", response_model=TaskOut, status_code=201)
 async def create_task(body: TaskCreate, tenant_id: str = Depends(get_current_tenant)) -> TaskOut:
@@ -260,13 +236,8 @@ async def delete_task(task_id: str, tenant_id: str = Depends(get_current_tenant)
         raise HTTPException(404, "Task not found or access denied")
 
 
-# ---------- Deployments (Q7: без refresh на GET) ----------
-
 @app.get("/clusters/deployments")
 async def get_deployments(tenant_id: str = Depends(get_current_tenant)) -> list[dict]:
-    """Возвращает текущее состояние из кэша БЕЗ запроса в кластер.
-    Кэш наполняется: (а) на старте API (lifespan), (б) событиями /internal/events,
-    (в) периодическим SNAPSHOT от worker'а."""
     return list(_deployments_cache.get(tenant_id, {}).values())
 
 
@@ -279,8 +250,6 @@ async def deployment_exists(name: str, tenant_id: str = Depends(get_current_tena
     except Exception:
         return {"exists": False}
 
-
-# ---------- WebSocket ----------
 
 _connections: dict[str, set[WebSocket]] = {}
 
@@ -335,14 +304,11 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(...)) -> N
         _connections.get(tenant_id, set()).discard(websocket)
 
 
-# ---------- Внутренний эндпоинт (Q5: shared secret + SNAPSHOT) ----------
-
 @app.post("/internal/events", status_code=202)
 async def internal_event(
     event: dict[str, Any],
     x_internal_token: str | None = Header(default=None),
 ) -> dict[str, str]:
-    # Q5: простая проверка shared secret
     if not INTERNAL_API_SECRET or x_internal_token != INTERNAL_API_SECRET:
         raise HTTPException(403, "Forbidden")
 
@@ -352,8 +318,6 @@ async def internal_event(
 
     if tenant_id and kind == "deployment":
         if event_type == "SNAPSHOT":
-            # Q7: полная замена кэша для tenant'а. НЕ транслируем в WebSocket,
-            # т.к. фронт не умеет обрабатывать SNAPSHOT (см. «Аудит»).
             objects = event.get("objects") or []
             _deployments_cache[tenant_id] = {obj["name"]: obj for obj in objects}
             return {"status": "ok"}
@@ -374,8 +338,6 @@ async def internal_event(
     await _pool.execute("SELECT pg_notify($1, $2)", "task_events", payload)
     return {"status": "ok"}
 
-
-# ---------- Аутентификация ----------
 
 @app.post("/register", status_code=201)
 async def register(body: UserRegister, background_tasks: BackgroundTasks):
@@ -422,8 +384,6 @@ async def check_user_exists(email: str):
     return {"exists": row is not None}
 
 
-# ---------- Профиль (Q4: rename только display, kubeconfig/cluster не трогаем) ----------
-
 @app.put("/users/me")
 async def update_user(body: UserUpdate, tenant_id: str = Depends(get_current_tenant)):
     if _pool is None:
@@ -437,7 +397,6 @@ async def update_user(body: UserUpdate, tenant_id: str = Depends(get_current_ten
     if body.username == me["username"]:
         return {"message": "Username unchanged"}
 
-    # Конфликт: новое имя занято как display у кого-то ИЛИ как original у кого-то (не себя)
     conflict = await _pool.fetchrow(
         "SELECT id FROM users WHERE (username = $1 OR original_username = $1) AND original_username != $2",
         body.username, tenant_id,
@@ -489,8 +448,6 @@ async def delete_user(tenant_id: str = Depends(get_current_tenant)):
 
     await _delete_user_by_tenant(tenant_id)
 
-
-# ---------- Admin-only ----------
 
 @app.get("/admin/users")
 async def admin_list_users(_admin = Depends(get_current_admin)) -> list[dict]:

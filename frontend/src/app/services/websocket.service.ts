@@ -2,7 +2,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, retry, timer } from 'rxjs';
 import { ClusterEvent } from '../models/cluster-event.model';
-import { AuthService } from './auth.service'; // Предполагается, что сервис будет создан на 3 этапе
+import { AuthService } from './auth.service';
 import { environment } from '../../environments/environment';
 
 @Injectable({ providedIn: 'root' })
@@ -12,7 +12,7 @@ export class WebSocketService {
 
   connect(): Observable<ClusterEvent> {
     return new Observable<ClusterEvent>((subscriber) => {
-      const token = this.authService.getToken(); // Метод получения токена
+      const token = this.authService.getToken();
       if (!token) {
         subscriber.error('No token available');
         return;
@@ -25,13 +25,11 @@ export class WebSocketService {
         try {
           subscriber.next(JSON.parse(event.data) as ClusterEvent);
         } catch {
-          // Игнорируем невалидный JSON, чтобы поток не рвался.
         }
       };
       this.socket.onerror = (err) => subscriber.error(err);
       this.socket.onclose = () => subscriber.complete();
 
-      // Teardown-функция: вызывается при unsubscribe().
       return () => {
         this.socket?.close();
         this.socket = null;
