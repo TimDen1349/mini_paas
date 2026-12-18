@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-post1349}
+      POSTGRES_DB: mini_paas_db
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./users.sql:/docker-entrypoint-initdb.d/01-users.sql:ro
+      - ./schema.sql:/docker-entrypoint-initdb.d/02-schema.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"     # только localhost — worker на host-сети
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d mini_paas_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-post1349}@postgres:5432/mini_paas_db?sslmode=disable
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET}
+      ADMIN_USERNAME: ${ADMIN_USERNAME}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
+    ports:
+      - "127.0.0.1:8000:8000"     # только localhost — worker + отладка; снаружи через nginx
+    volumes:
+      - kubeconfigs:/app/kubeconfigs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/docs')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    network_mode: host        # чтобы kind kubeconfig (127.0.0.1:PORT) работал
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-post1349}@localhost:5432/mini_paas_db?sslmode=disable
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET}
+      API_EVENTS_URL: http://localhost:8000/internal/events
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - kubeconfigs:/app/kubeconfigs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  kubeconfigs:

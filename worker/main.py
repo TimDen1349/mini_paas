@@ -17,6 +17,7 @@ from .queue.postgres_queue import PostgresTaskQueue
 from .services.events import sync_tenant_deployments
 from .services.watcher import watch_deployments
 from .utils import log
+from .services.kubeconfig import KUBECONFIG_DIR, create_kind_cluster
 
 # DSN вынесен в env (было хардкодом)
 DSN = os.getenv("DATABASE_URL")
@@ -50,25 +51,30 @@ async def fair_loop(queue: PostgresTaskQueue) -> None:
 
 
 async def watcher_supervisor(pool: asyncpg.Pool, watchers: dict[str, asyncio.Task]) -> None:
-    """Q3: периодически обновляет список tenant'ов, запускает/перезапускает watcher'ы."""
     while True:
         try:
             rows = await pool.fetch("SELECT original_username FROM users")
             current = {r["original_username"] for r in rows}
 
-            # 1. Убираем завершившиеся/упавшие watcher'ы (будут перезапущены ниже)
             for tid in list(watchers.keys()):
                 if watchers[tid].done():
                     del watchers[tid]
                     log.info("Watcher for %s finished, will restart", tid)
 
-            # 2. Запускаем watcher'ы для новых tenant'ов
             for tid in current:
                 if tid not in watchers:
+                    kubeconfig = KUBECONFIG_DIR / f"{tid}.yaml"
+                    if not kubeconfig.exists():
+                        try:
+                            log.info("Creating kind cluster for '%s'...", tid)
+                            await create_kind_cluster(tid)
+                            log.info("Cluster created for '%s'", tid)
+                        except Exception as e:
+                            log.error("Failed to create cluster for '%s': %s", tid, e)
+                            continue  # попробуем в следующем цикле
                     watchers[tid] = asyncio.create_task(watch_deployments(tid))
                     log.info("Started watcher for %s", tid)
 
-            # 3. Останавливаем watcher'ы для удалённых пользователей
             for tid in list(watchers.keys()):
                 if tid not in current:
                     watchers[tid].cancel()

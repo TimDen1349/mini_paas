@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from jose import jwt, JWTError
 from pydantic import BaseModel, EmailStr, Field, model_validator
 
-from worker.services.kubeconfig import create_kind_cluster, get_client_for_user
+from worker.services.kubeconfig import get_client_for_user
 
 from .auth import (
     ALGORITHM, SECRET_KEY,
@@ -127,10 +127,6 @@ async def ensure_admin_exists() -> None:
             )
             tenant_id = admin_username
             print(f"Created admin user '{tenant_id}'.")
-
-    # 3. Кластер — в фоне, если kubeconfig ещё нет
-    if not (KUBECONFIG_DIR / f"{tenant_id}.yaml").exists():
-        asyncio.create_task(_create_admin_cluster(tenant_id))
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -400,7 +396,6 @@ async def register(body: UserRegister, background_tasks: BackgroundTasks):
         """,
         body.username, body.email, hashed,
     )
-    background_tasks.add_task(create_kind_cluster, body.username)
     return {"message": "User registered. Cluster is being created in the background."}
 
 

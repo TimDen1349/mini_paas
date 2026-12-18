@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, retry, timer } from 'rxjs';
 import { ClusterEvent } from '../models/cluster-event.model';
 import { AuthService } from './auth.service'; // Предполагается, что сервис будет создан на 3 этапе
+import { environment } from '../../enviroments/environments';
 
 @Injectable({ providedIn: 'root' })
 export class WebSocketService {
@@ -16,7 +17,9 @@ export class WebSocketService {
         subscriber.error('No token available');
         return;
       }
-      this.socket = new WebSocket('${environment.wsUrl}/ws?token=${token}');
+      const wsBase = environment.wsUrl ||
+        `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`;
+        this.socket = new WebSocket(`${wsBase}/ws?token=${token}`);
       
       this.socket.onmessage = (event) => {
         try {
