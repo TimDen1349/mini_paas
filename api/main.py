@@ -68,15 +68,6 @@ async def refresh_deployments_cache(tenant_id: str) -> None:
     except Exception as e:
         print(f"Failed to refresh deployments cache for '{tenant_id}': {e}")
 
-async def _create_admin_cluster(tenant_id: str) -> None:
-    """Фоновая задача: создать kind-кластер для админа (fire-and-forget)."""
-    try:
-        await create_kind_cluster(tenant_id)
-        print(f"Cluster for admin '{tenant_id}' created.")
-    except Exception as e:
-        print(f"Failed to create cluster for admin '{tenant_id}': {e}")
-
-
 async def ensure_admin_exists() -> None:
     """
     Идемпотентное сидирование админа из env.
@@ -452,7 +443,6 @@ async def update_user(body: UserUpdate, tenant_id: str = Depends(get_current_ten
     return {"message": "Username updated. Please log in again."}
 
 
-@app.delete("/users/me", status_code=204)
 async def _delete_user_by_tenant(tenant_id: str) -> None:
     """Общая логика удаления: kind-кластер, kubeconfig, задачи, пользователь, кэш."""
     import subprocess

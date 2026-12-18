@@ -46,11 +46,12 @@ async def create_kind_cluster(username: str) -> None:
                 "kind", "create", "cluster",
                 "--name", cluster_name,
                 "--kubeconfig", str(kubeconfig_path),
-                "--wait", "120s",
+        	"--image", "kindest/node:v1.30.0",   # или v1.31.0 / v1.32.0
+	        "--wait", "300s",
             ],
             capture_output=True,
             text=True,
-            timeout=180,
+            timeout=360,
         )
         if result.returncode != 0:
             raise RuntimeError(

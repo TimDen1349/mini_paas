@@ -30,7 +30,7 @@ export class TaskFormComponent implements OnInit {
       [Validators.required, Validators.maxLength(63), Validators.pattern(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/)],
       [this.nameTakenValidator.bind(this)],
     ],
-    image: ['nginx:latest', [Validators.required, Validators.maxLength(255)]],
+    image: ['nginx:1.27', [Validators.required, Validators.maxLength(255)]],
     replicas: [1, [Validators.required, Validators.min(1), Validators.max(100)]],
   });
 
