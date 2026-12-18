@@ -251,3 +251,43 @@ tbody tr:last-child td { border-bottom: none; }
   thead th,
   tbody td { padding: 10px 12px; font-size: 13px; }
 }
+
+.hint {
+  color: #555;
+  font-size: 0.9em;
+  margin: 0.25rem 0 0.75rem;
+  line-height: 1.4;
+}
+.info {
+  background: #f5f7fa;
+  border-left: 3px solid #4a90e2;
+  padding: 1rem 1.25rem;
+  margin: 1rem 0;
+  border-radius: 4px;
+}
+.info h3 {
+  margin-top: 0;
+  font-size: 1rem;
+}
+.info ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+.info li {
+  margin: 0.25rem 0;
+}
+.admin-badge {
+  background: #e74c3c;
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.75em;
+  font-weight: bold;
+  margin-left: 8px;
+}
+small {
+  color: #777;
+  font-size: 0.85em;
+  display: block;
+  margin-top: 2px;
+}

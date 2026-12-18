@@ -1,4 +1,3 @@
-// login.component.ts
 import { Component, inject } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService } from '../../services/auth.service';
@@ -17,7 +16,6 @@ export class LoginComponent {
   private router = inject(Router);
   private route = inject(ActivatedRoute);
 
-  // Проверяем, есть ли предупреждение в URL (пытался зайти без входа)
   warning = this.route.snapshot.queryParamMap.get('warning');
 
   form = this.fb.nonNullable.group({

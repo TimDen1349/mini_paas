@@ -14,7 +14,6 @@ form {
   box-shadow: var(--shadow-md);
 }
 
-/* немного больше воздуха перед кнопкой */
 form label:last-of-type { margin-bottom: 24px; }
 
 form button[type="submit"] { width: 100%; }

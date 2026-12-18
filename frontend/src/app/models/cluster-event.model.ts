@@ -1,5 +1,3 @@
-// models/cluster-event.model.ts
-
 export interface DeploymentSnapshot {
   name: string;
   namespace: string;
