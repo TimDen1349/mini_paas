@@ -9,19 +9,6 @@
       Это ваш дашборд. Здесь отображаются задачи, которые вы отправили в очередь, и
       актуальное состояние Deployment'ов в вашем кластере. Все данные обновляются в реальном времени.
     </p>
-
-    <h2>Задачи</h2>
-    <p class="hint">
-      Список задач на деплой (deploy / scale / update / delete). Задачи выполняются
-      фоновым worker'ом асинхронно: <code>pending</code> → <code>processing</code> → <code>done</code> / <code>failed</code>.
-    </p>
-
-    <h2>Deployment'ы (live)</h2>
-    <p class="hint">
-      Актуальное состояние Deployment'ов. Если у деплоймента есть внешний порт — по ссылке
-      контейнер можно открыть в браузере (порт должен быть открыт в firewall сервера).
-    </p>
-
     <div>
     <select [value]="tasksForDeletion()" (change)="tasksForDeletion.set($any($event.target).value)">
       <option value="">Выберите задачу для удаления из истории</option>
@@ -34,6 +21,10 @@
   </header>
 
   <h2>Задачи</h2>
+  <p class="hint">
+      Список задач на деплой (deploy / scale / update / delete). Задачи выполняются
+      фоновым worker'ом асинхронно: <code>pending</code> → <code>processing</code> → <code>done</code> / <code>failed</code>.
+  </p>
   @if (tasksResource.isLoading()) {
     <p>Загрузка задач…</p>
   } @else if (tasksResource.error()) {
@@ -58,6 +49,10 @@
   }
 
   <h2>Deployment'ы (live)</h2>
+  <p class="hint">
+      Актуальное состояние Deployment'ов. Если у деплоймента есть внешний порт — по ссылке
+      контейнер можно открыть в браузере (порт должен быть открыт в firewall сервера).
+  </p>
   <ul>
   @for (d of deployments(); track d.name) {
     <li>
