@@ -3,6 +3,10 @@
   @if (warning === 'auth_required') {
     <p class="warning">Необходимо войти в систему для доступа к дашборду.</p>
   }
+  <p class="hint">
+    Введите имя пользователя и пароль. После входа вы получите JWT-токен,
+    который автоматически подставляется в заголовок Authorization всех запросов.
+  </p>
   <form [formGroup]="form" (ngSubmit)="submit()">
     <label>Имя пользователя: <input formControlName="username" /></label>
     <label>Пароль: <input type="password" formControlName="password" /></label>

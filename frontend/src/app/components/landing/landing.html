@@ -1,7 +1,18 @@
 <div class="landing-container">
   <h1>Добро пожаловать в Mini-PaaS</h1>
   <p>Ваша персональная платформа для развертывания контейнеров в Kubernetes.</p>
-  
+
+  <div class="info">
+    <h3>Что умеет приложение</h3>
+    <ul>
+      <li><strong>Регистрация</strong> — при создании аккаунта для вас автоматически создаётся изолированный Kubernetes-кластер (kind).</li>
+      <li><strong>Деплой</strong> — вы указываете Docker-образ и количество реплик; платформа создаёт Deployment в вашем кластере.</li>
+      <li><strong>Управление</strong> — масштабирование, смена образа и удаление Deployment'ов через веб-интерфейс.</li>
+      <li><strong>Live-обновления</strong> — статусы задач и состояние подов обновляются в реальном времени через WebSocket.</li>
+      <li><strong>Публикация портов</strong> — каждый Deployment автоматически получает внешний порт, по которому контейнер доступен в браузере.</li>
+    </ul>
+  </div>
+
   <div class="actions">
     @if (authService.isLoggedIn()) {
       <a routerLink="/dashboard" class="btn-primary">Перейти в дашборд</a>

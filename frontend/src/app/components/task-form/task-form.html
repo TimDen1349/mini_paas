@@ -1,4 +1,10 @@
 <form [formGroup]="form" (ngSubmit)="submit()">
+  <p class="hint">
+    <strong>deploy</strong> — создать новый Deployment с указанным образом.<br>
+    <strong>scale</strong> — изменить число реплик существующего.<br>
+    <strong>update</strong> — обновить образ существующего.<br>
+    <strong>delete</strong> — удалить Deployment из кластера.
+  </p>
   <label>
     Тип:
     <select formControlName="type">

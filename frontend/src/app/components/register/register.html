@@ -1,5 +1,10 @@
 <div class="auth-container">
   <h2>Регистрация</h2>
+  <p class="hint">
+    Имя пользователя должно состоять из латинских букв в нижнем регистре, цифр и дефиса
+    (DNS-совместимо — от этого зависит имя вашего кластера). Пароль — минимум 8 символов.
+    После регистрации для вас будет создан отдельный кластер Kubernetes — это займёт ~30 секунд.
+  </p>
   <form [formGroup]="form" (ngSubmit)="submit()">
     <label>Имя пользователя: <input formControlName="username" /></label>
     @if (form.controls.username.touched && form.controls.username.invalid) {
