@@ -4,12 +4,12 @@
       Кластер: {{ tenantId() }}
       @if (isAdmin()) { <span class="admin-badge">ADMIN</span> }
     </h1>
-    <a routerLink="/tasks/new">Управление задачами</a>
+    <a routerLink="/tasks/new">Управление Deployment</a>
     <p class="hint">
       Это ваш дашборд. Здесь отображаются задачи, которые вы отправили в очередь, и
       актуальное состояние Deployment'ов в вашем кластере. Все данные обновляются в реальном времени.
     </p>
-    <div>
+    <div class="toolbar">
     <select [value]="tasksForDeletion()" (change)="tasksForDeletion.set($any($event.target).value)">
       <option value="">Выберите задачу для удаления из истории</option>
       @for (task of tasksResource.value(); track task.id) {

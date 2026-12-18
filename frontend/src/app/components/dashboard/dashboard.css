@@ -155,3 +155,12 @@ button.danger:hover:not(:disabled) {
   background-color: var(--danger);
   border-color: var(--danger);
 }
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 20px;
+}
+.toolbar select { flex: 1 1 320px; margin-top: 0; }
